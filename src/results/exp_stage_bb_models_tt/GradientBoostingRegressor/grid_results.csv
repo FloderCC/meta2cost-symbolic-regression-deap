@@ -1,0 +1,17 @@
+config_no,status,error_message,params_json,train_huber_loss_scaled,train_r2,elapsed_seconds,elapsed
+15,ok,,"{""learning_rate"": 0.1, ""max_depth"": 5, ""n_estimators"": 300, ""subsample"": 1.0}",1.558953034269151e-05,0.9663593150332027,11.817184654064476,12s
+16,ok,,"{""learning_rate"": 0.1, ""max_depth"": 5, ""n_estimators"": 300, ""subsample"": 0.8}",1.6575413260595852e-05,0.9643663567413873,9.841524083167315,10s
+14,ok,,"{""learning_rate"": 0.1, ""max_depth"": 5, ""n_estimators"": 100, ""subsample"": 0.8}",3.599426721736818e-05,0.9219544200426423,3.285068115685135,3s
+8,ok,,"{""learning_rate"": 0.03, ""max_depth"": 5, ""n_estimators"": 300, ""subsample"": 0.8}",3.9522784172467e-05,0.9142317494615163,9.851275426801294,10s
+7,ok,,"{""learning_rate"": 0.03, ""max_depth"": 5, ""n_estimators"": 300, ""subsample"": 1.0}",4.35251168825812e-05,0.9054445846081844,11.837290369905531,12s
+13,ok,,"{""learning_rate"": 0.1, ""max_depth"": 5, ""n_estimators"": 100, ""subsample"": 1.0}",4.375588471200011e-05,0.9049800686868237,3.9733112482354045,4s
+6,ok,,"{""learning_rate"": 0.03, ""max_depth"": 5, ""n_estimators"": 100, ""subsample"": 0.8}",8.584499354226113e-05,0.8132398567624194,3.2638315078802407,3s
+5,ok,,"{""learning_rate"": 0.03, ""max_depth"": 5, ""n_estimators"": 100, ""subsample"": 1.0}",9.403146974394738e-05,0.7954382671846429,3.928966872394085,4s
+12,ok,,"{""learning_rate"": 0.1, ""max_depth"": 3, ""n_estimators"": 300, ""subsample"": 0.8}",9.578830176474307e-05,0.7936517204054183,6.185947069898248,6s
+11,ok,,"{""learning_rate"": 0.1, ""max_depth"": 3, ""n_estimators"": 300, ""subsample"": 1.0}",9.8167609506061e-05,0.7885186449270198,7.309791021049023,7s
+10,ok,,"{""learning_rate"": 0.1, ""max_depth"": 3, ""n_estimators"": 100, ""subsample"": 0.8}",0.00014132687611582737,0.6933949165400914,2.0560338241048157,2s
+9,ok,,"{""learning_rate"": 0.1, ""max_depth"": 3, ""n_estimators"": 100, ""subsample"": 1.0}",0.00014531540782710512,0.6846211164554405,2.4668535301461816,2s
+4,ok,,"{""learning_rate"": 0.03, ""max_depth"": 3, ""n_estimators"": 300, ""subsample"": 0.8}",0.00014555936839360227,0.683881093705499,6.166091240011156,6s
+3,ok,,"{""learning_rate"": 0.03, ""max_depth"": 3, ""n_estimators"": 300, ""subsample"": 1.0}",0.0001498636127724151,0.6745333425744207,7.323090502992272,7s
+2,ok,,"{""learning_rate"": 0.03, ""max_depth"": 3, ""n_estimators"": 100, ""subsample"": 0.8}",0.00019163019533512436,0.5830660451692751,2.0419157622382045,2s
+1,ok,,"{""learning_rate"": 0.03, ""max_depth"": 3, ""n_estimators"": 100, ""subsample"": 1.0}",0.00019611422074464552,0.5733100217463823,2.431670508813113,2s

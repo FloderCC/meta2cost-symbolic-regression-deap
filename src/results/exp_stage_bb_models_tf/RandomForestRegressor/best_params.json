@@ -1,0 +1,13 @@
+{
+  "model": "RandomForestRegressor",
+  "best_params": {
+    "bootstrap": false,
+    "max_depth": 128,
+    "max_features": "sqrt",
+    "min_samples_leaf": 1,
+    "min_samples_split": 2,
+    "n_estimators": 100
+  },
+  "selection_metric": "train_huber_loss_scaled",
+  "best_train_huber_loss_scaled": 4.5012431273970616e-06
+}

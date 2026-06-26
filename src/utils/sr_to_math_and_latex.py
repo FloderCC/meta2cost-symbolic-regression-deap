@@ -56,6 +56,10 @@ def parse_symbolic(expr: str) -> str:
             return f"exp({args[0]})"
         elif fname == "log" and len(args) == 1:
             return f"log({args[0]})"
+        elif fname == "identity" and len(args) == 1:
+            return args[0]
+        elif fname == "sq3" and len(args) == 1:
+            return f"({args[0]}**3)"
         else:
             # Unknown function: keep functional form but with parsed args
             return f"{fname}(" + ", ".join(args) + ")"
@@ -78,25 +82,245 @@ def parse_symbolic(expr: str) -> str:
     return strip_outer_parens(_parse(expr))
 
 
+def symbolic_to_latex(expr: str, round_digits: int | None = 2) -> str:
+    expr = expr.strip()
+
+    def format_atom(e: str) -> str:
+        """
+        Format variables/numbers without simplifying the expression.
+        If e is numeric, optionally round it.
+        """
+        e = e.strip()
+
+        try:
+            value = float(e)
+
+            if round_digits is None:
+                return e
+
+            rounded = round(value, round_digits)
+
+            # Avoid showing -0.00
+            if rounded == 0:
+                rounded = 0.0
+
+            # Use fixed decimal places, e.g., 13.70
+            return f"{rounded:.{round_digits}f}"
+
+        except ValueError:
+            # Variable or unknown atom
+            return e
+
+    def split_args(s: str):
+        args = []
+        depth = 0
+        start = 0
+
+        for i, ch in enumerate(s):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                args.append(s[start:i].strip())
+                start = i + 1
+
+        last = s[start:].strip()
+        if last:
+            args.append(last)
+
+        return args
+
+    def _latex(e: str) -> str:
+        e = e.strip()
+
+        # Atom: variable or number
+        if "(" not in e:
+            return format_atom(e)
+
+        if not e.endswith(")"):
+            return format_atom(e)
+
+        idx = e.find("(")
+        fname = e[:idx].strip()
+        inner = e[idx + 1:-1].strip()
+
+        arg_strs = split_args(inner)
+        args = [_latex(a) for a in arg_strs]
+
+        if fname == "add" and len(args) == 2:
+            return rf"\left({args[0]} + {args[1]}\right)"
+
+        elif fname == "sub" and len(args) == 2:
+            return rf"\left({args[0]} - {args[1]}\right)"
+
+        elif fname == "mul" and len(args) == 2:
+            return rf"\left({args[0]} \times {args[1]}\right)"
+
+        elif fname == "div" and len(args) == 2:
+            return rf"\frac{{{args[0]}}}{{{args[1]}}}"
+
+        elif fname == "pow" and len(args) == 2:
+            return rf"\left({args[0]}\right)^{{{args[1]}}}"
+
+        elif fname == "sq2" and len(args) == 1:
+            return rf"\left({args[0]}\right)^2"
+
+        elif fname == "sq3" and len(args) == 1:
+            return rf"\left({args[0]}\right)^3"
+
+        elif fname == "sqrt" and len(args) == 1:
+            return rf"\sqrt{{{args[0]}}}"
+
+        elif fname == "exp" and len(args) == 1:
+            return rf"\exp\left({args[0]}\right)"
+
+        elif fname == "log" and len(args) == 1:
+            return rf"\log\left({args[0]}\right)"
+
+        elif fname == "identity" and len(args) == 1:
+            return args[0]
+
+        else:
+            return rf"\operatorname{{{fname}}}\left(" + ", ".join(args) + r"\right)"
+
+    return _latex(expr)
+
+
+import multiprocessing as mp
+
+
+def _sympy_locals():
+    import sympy as sp
+
+    symbols = {f"X{i}": sp.Symbol(f"X{i}") for i in range(100)}
+    functions = {
+        "sqrt": sp.sqrt,
+        "exp": sp.exp,
+        "log": sp.log,
+    }
+    return {**symbols, **functions}
+
+
+def _round_sympy_floats(expr, round_digits: int | None):
+    if round_digits is None:
+        return expr
+
+    import sympy as sp
+
+    return expr.xreplace({
+        n: sp.Float(n, round_digits)
+        for n in expr.atoms(sp.Float)
+    })
+
+
+def _simplify_worker(infix_expr: str, round_digits: int | None, queue) -> None:
+    import sympy as sp
+
+    parsed = sp.sympify(infix_expr, locals=_sympy_locals())
+    simplified = sp.simplify(parsed)
+    simplified = _round_sympy_floats(simplified, round_digits)
+    queue.put(str(simplified))
+
+
+def _full_simplify_with_timeout(
+    infix_expr: str,
+    round_digits: int | None,
+    timeout_seconds: float,
+) -> str | None:
+    ctx = mp.get_context("spawn")
+    queue = ctx.Queue(maxsize=1)
+    process = ctx.Process(
+        target=_simplify_worker,
+        args=(infix_expr, round_digits, queue),
+    )
+
+    process.start()
+    process.join(timeout_seconds)
+
+    if process.is_alive():
+        process.terminate()
+        process.join()
+        return None
+
+    if process.exitcode != 0 or queue.empty():
+        return None
+
+    return queue.get()
+
+
+def simplify_infix_expr(
+    infix_expr: str,
+    round_digits: int | None = 3,
+    *,
+    full_simplify: bool = False,
+    timeout_seconds: float = 60.0,
+) -> str:
+    """
+    Convert an infix expression through SymPy and optionally try full simplify.
+
+    SymPy's full simplify can take hours on large symbolic-regression trees, so
+    it is opt-in and time-bounded. The default path only parses and rounds
+    floats, which keeps this function predictable for large expressions.
+    """
+    import sympy as sp
+
+    parsed = sp.sympify(infix_expr, locals=_sympy_locals())
+
+    if full_simplify:
+        try:
+            simplified = _full_simplify_with_timeout(
+                infix_expr,
+                round_digits,
+                timeout_seconds,
+            )
+        except (RuntimeError, OSError):
+            simplified = None
+
+        if simplified is not None:
+            return simplified
+
+    parsed = _round_sympy_floats(parsed, round_digits)
+    return str(parsed)
+
+
 # ================= EXAMPLE USAGE =================
 
+# Best Huber loss: 0.011562, Train R^2: 0.7266, Test R^2: 0.7132, Size: 400 nodes, Height: 30
 symbolic_expr_1 = """
-sqrt(div(exp(div(add(div(div(sq2(X13), X2), sub(12.988635321657412, X10)), add(div(12.988635321657412, sq2(X2)), add(log(add(div(add(div(sq2(exp(sq3(sub(exp(X0), sqrt(exp(X6)))))), exp(X1)), add(mul(sq3(sq2(X1)), add(mul(mul(X3, sq3(X18)), X7), sqrt(X9))), sq2(mul(sqrt(X7), sq2(X4))))), div(X2, X11)), sq3(sq2(sq2(X13))))), X9))), 69.5722268035895)), log(add(add(add(div(X11, sqrt(add(X3, mul(mul(X5, sq3(sq3(sq3(X0)))), div(div(X2, add(sq2(sub(X5, X6)), X9)), X12))))), exp(div(div(exp(div(exp(sqrt(sqrt(X4))), 69.5722268035895)), log(add(div(div(X8, X2), sq2(sq2(sq2(sub(X6, X12))))), sqrt(exp(add(div(exp(sub(sqrt(exp(X14)), sq2(add(sq2(log(sq2(X0))), add(X13, div(X9, X1)))))), sub(X1, sqrt(X5))), add(sq3(X14), X13))))))), log(add(sq2(exp(div(X12, 74.290676027194))), add(add(div(log(sq2(X0)), add(X9, X12)), sq3(add(X13, X18))), sq2(div(sq3(X12), mul(sq3(log(div(exp(sq3(X13)), X11))), X2))))))))), exp(div(exp(mul(div(exp(X17), log(add(add(add(exp(div(add(X14, X13), mul(mul(X0, log(add(X6, sq3(sq2(sq2(div(div(X2, add(div(exp(sq2(X6)), X4), div(12.988635321657412, sq3(X18)))), 53.56315638711436))))))), X4))), exp(div(exp(div(sq2(X6), add(X4, div(log(X3), sq3(X18))))), mul(mul(X15, sq3(X0)), add(sqrt(X7), X10))))), div(add(exp(sub(X5, X11)), add(log(div(exp(X9), X3)), mul(sqrt(X7), -43.525539787537525))), 74.290676027194)), sqrt(div(sq3(exp(sqrt(X18))), mul(div(12.988635321657412, sqrt(add(X3, sq3(X6)))), mul(div(X11, sqrt(X3)), X2))))))), X15)), div(X4, X1)))), sqrt(exp(add(div(X11, X12), sub(add(div(sq2(X1), add(log(add(add(X2, exp(div(sq3(add(X1, X11)), mul(mul(sq3(X11), add(X9, X7)), log(mul(X0, X3)))))), sq3(exp(sqrt(sq2(sub(add(div(50.641811862548366, X4), X5), mul(X11, sqrt(div(sq2(X13), X2)))))))))), div(X8, exp(exp(X0))))), X0), log(add(add(sqrt(X18), sq3(sub(X0, X7))), sqrt(exp(add(div(log(add(add(exp(sq3(X14)), exp(div(sub(93.1968146134748, mul(X11, X13)), X4))), sq3(mul(X18, sq2(X11))))), add(sq2(X15), div(sqrt(div(X6, sq3(sq3(X0)))), mul(X15, exp(div(X10, X12)))))), add(div(X11, log(sq3(X12))), sub(div(X5, log(X3)), add(div(sq2(sub(X4, sq2(sq2(X15)))), mul(X0, X2)), X9))))))))))))))))
+log(sqrt(log(add(add(add(add(mul(div(X8, X11), sqrt(div(mul(X14, mul(sqrt(identity(sqrt(mul(div(49.89372797736567, X8), sqrt(div(X0, sq2(add(sqrt(mul(sq2(sub(add(mul(X17, sq2(sq2(sq3(sub(X2, X6))))), mul(X16, X2)), sq2(X18))), X3)), sq3(sub(X11, X12)))))))))), mul(X1, mul(X14, 26.074596876040758)))), exp(sqrt(X3))))), sqrt(13.703715308235843)), div(mul(log(X8), sqrt(mul(X14, mul(sqrt(identity(sqrt(mul(div(X8, sqrt(mul(X0, sq2(add(mul(sub(sq3(X18), X16), X2), sq3(sub(X10, X1))))))), sqrt(div(X11, sq2(add(sqrt(mul(sqrt(mul(sq2(sub(add(sub(X18, X15), mul(X17, X8)), exp(-19.93995913916946))), X2)), sqrt(X8))), sqrt(div(X13, identity(add(sq3(sq3(X15)), mul(X5, sq3(sq3(X7))))))))))))))), div(mul(mul(X12, 13.703715308235843), sqrt(mul(add(add(div(div(X11, sq2(add(sqrt(sq3(sqrt(X6))), sq3(sub(X7, X0))))), sq2(add(sqrt(mul(sqrt(log(X1)), X4)), sq3(sub(X7, X0))))), sub(mul(X14, 9.218220194591623), X6)), div(mul(log(sq2(X2)), div(X8, sqrt(mul(X0, sq2(add(sqrt(X2), sq3(sub(X15, X11)))))))), X11)), mul(X14, 13.703715308235843)))), X1))))), X1)), mul(div(div(X8, sq2(add(X2, sq3(sub(sqrt(div(X11, sq2(add(X10, sqrt(div(X17, identity(add(sq3(div(sq2(X4), X8)), mul(X15, X8))))))))), X0))))), X11), sqrt(div(49.89372797736567, sq2(X3))))), mul(div(mul(log(add(add(div(mul(log(X8), sqrt(mul(X18, mul(sqrt(identity(sqrt(mul(div(X8, sqrt(mul(mul(X2, 23.345614094236737), 23.345614094236737))), sqrt(div(X18, sq2(add(sqrt(mul(X2, exp(exp(X0)))), sq3(X10))))))))), 14.185678860088018)))), X1), div(mul(sqrt(mul(sq2(sub(add(sq2(div(X8, sq2(add(div(22.0684821564206, sq2(X2)), sq3(sub(X6, X5)))))), sub(4.903677894316246, X2)), sq2(X4))), X4)), X4), add(add(exp(sq2(sq3(X15))), mul(mul(X11, mul(sqrt(identity(sqrt(mul(X5, sqrt(div(mul(sq3(X2), X12), sq2(add(sqrt(mul(X4, sq2(add(exp(X5), 37.79477104448958)))), sq3(sub(X10, X11)))))))))), add(14.185678860088018, X11))), mul(identity(sqrt(div(X5, sq2(add(X0, mul(X3, div(X2, sqrt(mul(X1, mul(X1, sq2(add(X9, sq3(sub(X11, X5)))))))))))))), sub(X1, 3.6758582222464895)))), div(49.89372797736567, sq2(add(X5, sqrt(mul(div(X8, X11), sqrt(div(X0, X2)))))))))), div(X8, sq2(add(div(sq2(X5), -2.072713359770596), sq3(sub(X2, X5))))))), sqrt(mul(sqrt(mul(add(X9, X12), X4)), mul(X18, sqrt(X3))))), X11), sqrt(mul(X13, 49.89372797736567)))))))
 """
 
+# Best Huber loss: 0.011081, Train R^2: 0.7380, Test R^2: 0.7198, Size: 400 nodes, Height: 29
 symbolic_expr_2 = """
-sqrt(sqrt(div(sqrt(sqrt(div(sqrt(exp(sqrt(sqrt(mul(mul(sqrt(mul(mul(div(X5, X11), div(sqrt(add(add(X8, X2), 98.38333678666703)), add(sqrt(X10), exp(X13)))), add(add(sub(div(X15, div(exp(div(X4, add(X1, X16))), X10)), X5), div(div(sq2(-50.12980327610712), X8), sqrt(X2))), sqrt(sq3(X5))))), sq3(X0)), add(mul(mul(log(sq2(sq3(X11))), add(sqrt(exp(sub(mul(X0, X6), sqrt(add(sq2(sub(mul(sqrt(sq3(sqrt(X13))), X6), X11)), mul(exp(X5), X16)))))), X9)), sqrt(X11)), add(add(sub(div(mul(sqrt(mul(mul(exp(sqrt(X18)), div(sqrt(X2), add(sq3(sq2(sq3(X15))), X3))), add(sq3(X5), sq3(X5)))), X0), X6), X5), sqrt(sq3(div(div(add(mul(sq2(-24.46086420986792), X1), 98.38333678666703), add(sq2(sq2(sub(add(X7, X13), exp(div(sqrt(sq3(X5)), sqrt(X4)))))), exp(sq3(X0)))), add(sq2(sq2(sub(X5, exp(div(sqrt(add(div(mul(X0, X11), X2), sq3(X9))), log(39.57535868108786)))))), exp(sq3(X0))))))), sqrt(sq3(X5))))))))), add(add(div(exp(div(add(log(add(div(add(div(exp(div(add(add(sqrt(X6), X9), sqrt(mul(X6, X1))), exp(mul(add(div(sqrt(sqrt(X15)), log(sqrt(X6))), add(X9, X7)), add(sqrt(div(mul(X0, sqrt(sqrt(div(X18, X6)))), sqrt(X1))), div(add(add(X9, X12), X9), div(mul(X8, X4), add(X3, 98.38333678666703)))))))), div(exp(X12), mul(X1, add(mul(sq3(X14), sqrt(add(X7, X15))), X5)))), add(div(div(exp(div(add(div(sub(X10, div(X4, X2)), sqrt(X10)), sqrt(mul(X17, mul(add(sq3(X0), sq3(X0)), X1)))), exp(add(mul(div(exp(X6), X2), X7), X13)))), div(X11, X1)), exp(sub(sq3(sqrt(sq2(sub(sub(sq3(X17), X14), sqrt(X18))))), sqrt(log(mul(div(sq3(add(X8, mul(X16, X2))), sq3(X8)), add(X2, sq3(sq3(X1))))))))), div(X5, sqrt(X2)))), exp(sq2(X14))), div(add(X13, sqrt(X5)), add(sq2(X1), sq2(sq3(div(X1, div(X4, sqrt(X13))))))))), sqrt(sqrt(sq2(sub(log(X1), sqrt(exp(sq2(exp(X7))))))))), exp(div(X5, add(X11, X11))))), exp(X13)), div(add(X9, mul(add(add(div(X1, div(mul(add(sq3(exp(X0)), sq3(sqrt(div(sqrt(exp(sqrt(sqrt(mul(mul(sqrt(mul(mul(div(X5, X11), div(sqrt(add(add(X8, X2), 98.38333678666703)), add(sqrt(X10), exp(X13)))), add(add(sub(div(X15, div(exp(div(X4, add(X1, X16))), X10)), X5), div(div(sq2(-50.12980327610712), X8), sqrt(X2))), sqrt(sq3(X5))))), sq3(X0)), add(mul(mul(log(sq2(sq3(X11))), add(sqrt(exp(sub(mul(X0, X6), sqrt(add(sq2(sub(mul(sqrt(sq3(sqrt(X13))), X6), X11)), mul(exp(sqrt(log(exp(X18)))), X16)))))), X9)), sqrt(X11)), add(add(sub(div(mul(sqrt(mul(mul(exp(sqrt(X18)), div(sqrt(X2), add(sq3(sq2(sq3(X15))), X3))), add(sq3(X5), sq3(X5)))), X0), X6), X5), sqrt(sq3(div(div(add(mul(sq2(-24.46086420986792), X1), 98.38333678666703), add(sq2(sq2(sub(add(X7, X13), exp(div(sqrt(sq3(X5)), sqrt(X4)))))), exp(sq3(X0)))), add(sq2(sq2(sub(X5, exp(div(sqrt(add(div(mul(X0, X11), X2), sq3(X9))), log(39.57535868108786)))))), exp(sq3(X0))))))), sqrt(sq3(X5))))))))), add(add(div(exp(div(add(log(add(div(add(div(exp(div(add(add(sqrt(X6), X9), sqrt(mul(X6, X1))), exp(mul(add(div(sqrt(sqrt(X15)), log(sqrt(X6))), add(X9, X7)), add(sqrt(div(mul(X0, sqrt(sqrt(div(X18, X6)))), sqrt(X1))), div(add(add(X9, X12), X9), div(mul(X8, X4), add(X3, 98.38333678666703)))))))), div(exp(X12), mul(X1, add(mul(sq3(X14), sqrt(add(X7, X15))), X5)))), add(div(div(exp(div(add(div(sub(X10, div(X4, X2)), sqrt(X10)), sqrt(mul(X17, mul(add(sq3(X0), sq3(X0)), X1)))), exp(add(mul(div(exp(X6), X2), X7), X13)))), div(X11, X1)), exp(sub(sq3(sqrt(sq2(sub(sub(sq3(X17), X14), sqrt(X18))))), sqrt(log(mul(div(sq3(add(X8, mul(X16, X2))), sq3(X8)), add(X2, sq3(sq3(X1))))))))), div(X5, sqrt(X2)))), exp(sq2(X14))), div(add(X13, sqrt(X5)), add(sq2(X1), sq2(sq3(div(X1, div(X4, sqrt(X13))))))))), sqrt(sqrt(sq2(sub(log(X1), sqrt(exp(sq2(exp(X7))))))))), exp(div(X5, add(X11, X11))))), exp(X13)), div(add(X9, mul(add(add(div(X1, div(mul(add(sq3(exp(X0)), sq3(sqrt(X3))), exp(div(X10, X6))), sq2(add(-97.92877186254793, X11)))), X5), sq3(div(sq3(X15), div(X6, log(sqrt(X2)))))), exp(sub(log(X11), sqrt(sq3(div(X4, X2))))))), X8)), sq3(div(exp(X15), exp(X1)))))))), exp(div(X10, X6))), sq2(add(-97.92877186254793, X11)))), X5), sq3(div(sq3(X15), div(X6, log(sqrt(X2)))))), exp(sub(log(X11), sqrt(sq3(div(X4, X2))))))), X8)), sq3(div(exp(X15), exp(X1))))))), X1)))
+div(33.5638701915741, add(X7, add(div(X6, add(X14, mul(X4, mul(X18, mul(add(sub(sqrt(exp(exp(X15))), X6), X13), log(4.443030977881925)))))), add(sqrt(div(X11, X3)), add(div(X11, add(X4, mul(mul(exp(X9), add(-20.653032127428073, mul(mul(X4, exp(sqrt(X3))), div(sq3(exp(identity(div(X5, identity(0.2931779161181822))))), sub(sq2(X2), 0.3120032833018058))))), div(identity(div(16.527167914853564, X3)), X8)))), add(div(X11, add(add(mul(X18, log(X3)), add(X13, X14)), add(X13, X14))), add(div(X1, add(X12, X10)), add(add(div(X11, add(X6, div(add(div(X1, X10), mul(mul(mul(X18, add(X16, mul(mul(sq3(X18), exp(sqrt(X3))), div(0.6167516132111217, exp(exp(X18)))))), div(X2, sq3(sqrt(X1)))), div(sq3(X18), X1))), X13))), mul(sqrt(sqrt(sqrt(div(sqrt(X2), div(div(sqrt(X3), add(div(add(sq3(sq2(X0)), sq3(sqrt(sq3(sq3(log(X1)))))), add(0.2931779161181822, sq3(sq3(sq3(sq3(div(sq2(mul(div(X4, X2), exp(X18))), sq2(X11)))))))), X17)), add(add(sq2(X16), mul(mul(sq3(mul(X0, X1)), X17), sq2(sq3(log(X2))))), X16)))))), X15)), add(sqrt(div(X9, X11)), add(div(add(add(div(X11, add(exp(identity(div(X5, add(mul(sub(X6, 3.922823513181264), exp(X15)), X1)))), div(X1, X8))), mul(48.251286620685036, X15)), X10), add(X4, mul(49.92924580592823, div(X3, X2)))), add(div(3.922823513181264, sub(exp(X6), X5)), add(div(X1, add(sq3(exp(identity(div(X5, add(add(div(X11, add(exp(identity(div(X11, sub(X4, 37.97287145620216)))), X7)), mul(X9, X15)), X18))))), mul(1.7488105760395811, div(X3, add(sq3(exp(sq3(X0))), exp(X5)))))), add(div(X1, add(sq3(exp(identity(div(sqrt(X10), sqrt(X3))))), mul(sq3(exp(sq3(X0))), X18))), add(X7, add(div(X1, add(add(X5, X14), mul(mul(0.9773512415938796, add(X11, mul(mul(X12, exp(X12)), div(X12, sq2(X11))))), div(X11, X8)))), add(div(X4, -31.513873970639562), add(div(X11, add(X10, div(add(div(X2, X10), mul(mul(33.5638701915741, add(X2, exp(X12))), div(12.032890547823584, X8))), add(div(mul(sq2(X10), X14), div(37.97287145620216, exp(sq3(X18)))), sq3(X6))))), add(div(add(33.5638701915741, 43.55355368057943), add(X4, div(add(div(-9.22508859226695, X10), mul(mul(X6, add(exp(exp(X0)), mul(mul(log(X2), exp(sqrt(X3))), div(X2, X8)))), div(add(X2, -9.22508859226695), X8))), sub(X3, X13)))), add(div(add(-39.368376250880644, sub(X9, X4)), add(X4, mul(X17, div(identity(sq2(sub(X11, X5))), X0)))), 33.33746993153734)))))))))))))))))))
+"""
+
+# Best Huber loss: 0.011905, Train R^2: 0.7185, Test R^2: 0.6878, Size: 400 nodes, Height: 29
+symbolic_expr_3 = """
+NP
 """
 
 
-symbolic_expr = symbolic_expr_1
+def main() -> None:
+    symbolic_expr = symbolic_expr_1
 
-infix_expr = parse_symbolic(symbolic_expr)
-print("Infix expression:")
-print(infix_expr)
+    infix_expr = parse_symbolic(symbolic_expr)
+    print("Infix expression:")
+    print(infix_expr)
 
-print("\nSimplify LaTeX expression:")
-from sympy import sympify, latex
-sympy_expr = sympify(infix_expr)
-latex_expr = latex(sympy_expr)
-print(latex_expr)
+    print("\nLaTeX expression:")
+    latex_expr = symbolic_to_latex(symbolic_expr)
+    print(latex_expr)
+
+    short_expr = simplify_infix_expr(infix_expr)
+
+    print("\nSimplified infix expression:")
+    print(short_expr)
+
+    print("\nSimplified infix expression in Latex:")
+    print(symbolic_to_latex(short_expr))
+
+
+if __name__ == "__main__":
+    main()

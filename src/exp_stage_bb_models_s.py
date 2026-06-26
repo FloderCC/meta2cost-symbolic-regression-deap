@@ -2,7 +2,7 @@
 Black-box regression benchmark with an exhaustive grid search.
 
 This script is intended as a direct companion to:
-    exp_stage_cost_fixing_limited_beam_grid_search_top10s1.py
+    exp_stage_beam_grid_search_top10s1.py
 
 It keeps the same dataset preparation and train/test split logic used by the
 symbolic-regression script, but replaces the GP/SR run with standard black-box
@@ -50,15 +50,24 @@ from sklearn.tree import DecisionTreeRegressor
 # CONFIGURATION
 # ============================================================
 
+# target_var = "Training Time"
+target_var = "Training FLOPs"
+
+DATA_PATH = Path("./results/meta_dataset_with_costs.csv")
+
 random_seed = 42
 
-DATA_PATH = Path("./results/meta_dataset_tt.csv")
+RUN_NAME = "exp_stage_bb_models_scaled"
 
-RUN_NAME = "black_models_gridsearch_regression"
+if target_var == "Training Time":
+    RUN_NAME = RUN_NAME + "_tt"
+else:
+    RUN_NAME = RUN_NAME + "_tf"
+
 RESULTS_DIR = Path("results") / RUN_NAME
 LOG_DIR = Path("logs") / RUN_NAME
 
-SUMMARY_PATH = RESULTS_DIR / "black_models_gridsearch_regression_summary.csv"
+SUMMARY_PATH = RESULTS_DIR / "summary.csv"
 
 SELECTION_METRIC = "train_huber_loss_scaled"
 
@@ -77,7 +86,7 @@ MATCH_SR_TEST_ADJUSTED_R2_K = True
 # LOGGING
 # ============================================================
 
-LOGGER = logging.getLogger("black_models_gridsearch_regression")
+LOGGER = logging.getLogger(RUN_NAME)
 LOGGER.setLevel(logging.INFO)
 LOGGER.propagate = False
 
@@ -98,7 +107,7 @@ def configure_logging():
 
     formatter = logging.Formatter("%(asctime)s %(levelname)s: %(message)s")
 
-    file_handler = logging.FileHandler(LOG_DIR / "black_models_gridsearch_regression.txt", mode="w")
+    file_handler = logging.FileHandler(LOG_DIR / f"{RUN_NAME}.txt", mode="w")
     file_handler.setFormatter(formatter)
 
     console_handler = GreenStreamHandler()
@@ -237,9 +246,20 @@ def load_data():
     # Same filtering and columns used in the SR script.
     df = df[df["MCC"] > 0]
     df = df.drop(columns=["Seed", "Dataset", "Sample Size", "Model", "MCC"])
+    if target_var == "Training Time":
+        df = df.drop(columns=['Training FLOPs'])
+    else:
+        df = df.drop(columns=['Training Time'])
 
     X = df.iloc[:, :-1]
     y = df.iloc[:, -1]
+
+    input_scaler = MinMaxScaler(feature_range=(0, 1))
+    X = pd.DataFrame(
+        input_scaler.fit_transform(X),
+        columns=X.columns,
+        index=X.index,
+    )
 
     y_original = y.values.astype(float)
 
@@ -259,6 +279,7 @@ def load_data():
     LOGGER.info(f"Loaded dataset: {DATA_PATH}")
     LOGGER.info(f"Rows after filtering MCC > 0: {len(df)}")
     LOGGER.info(f"Number of features: {X.shape[1]}")
+    LOGGER.info("Input features normalized with MinMaxScaler before train/test split.")
     LOGGER.info(f"Train rows: {len(X_train)}")
     LOGGER.info(f"Test rows: {len(X_test)}")
 
@@ -266,6 +287,7 @@ def load_data():
         "feature_names": X.columns.tolist(),
         "target_name": y.name,
         "target_scaler": target_scaler,
+        "input_scaler": input_scaler,
         "X_train": X_train,
         "X_test": X_test,
         "y_train_scaled": y_train_scaled,
@@ -624,6 +646,7 @@ def run_all_models():
             "match_sr_test_adjusted_r2_k": MATCH_SR_TEST_ADJUSTED_R2_K,
             "feature_names": data["feature_names"],
             "target_name": data["target_name"],
+            "input_feature_scaling": "MinMaxScaler(feature_range=(0, 1)) applied to all input features before train/test split",
         },
     )
 

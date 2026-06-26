@@ -1,0 +1,11 @@
+{
+  "model": "DecisionTreeRegressor",
+  "best_params": {
+    "max_depth": 16,
+    "max_features": "sqrt",
+    "min_samples_leaf": 1,
+    "min_samples_split": 5
+  },
+  "selection_metric": "train_huber_loss_scaled",
+  "best_train_huber_loss_scaled": 5.177200289476802e-05
+}

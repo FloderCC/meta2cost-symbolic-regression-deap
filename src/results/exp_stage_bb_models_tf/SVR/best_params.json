@@ -1,0 +1,13 @@
+{
+  "model": "SVR",
+  "best_params": {
+    "C": 10,
+    "coef0": 1.0,
+    "degree": 2,
+    "epsilon": 0.01,
+    "gamma": "scale",
+    "kernel": "poly"
+  },
+  "selection_metric": "train_huber_loss_scaled",
+  "best_train_huber_loss_scaled": 0.00043266296336265527
+}

@@ -1,0 +1,14 @@
+{
+  "cache_key": "07b62026e005",
+  "cache_mode": "per_pop_size",
+  "cached_pool_size": 2000,
+  "requested_pop_size": 2000,
+  "constants_range": [
+    -100.0,
+    100.0
+  ],
+  "seed": 42,
+  "MAX_NODES": 400,
+  "MAX_HEIGHT": 30,
+  "init_pop_method": "oblesa"
+}

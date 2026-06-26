@@ -1,30 +1,22 @@
 """
-Script to find a symbolic regression model for MCC inference
-using DEAP Genetic Programming (GP), with an optional sequential
-Beam Search over a predefined hyperparameter grid.
+Independent single-configuration GP run for symbolic regression.
 
-Main changes compared with the single-CONFIG_INDEX version:
-    * Hyperparameter configurations are generated from a discrete grid.
-    * The grid is traversed using a budget-constrained Beam Search.
-    * Only grid-defined configurations are evaluated. No mutation of
-      hyperparameters is used.
-    * The search can stop early when a configuration reaches a target
-      test R^2.
-    * For reproducibility, every configuration resets Python and NumPy
-      random states before being evaluated.
-    * OBLESA initial populations are cached and reused only when the cached
-      pool exactly matches the requested population size and generation settings.
-    * By default, one OBLESA pool is generated per constants_range and pop_size;
-      a 3000-individual cache is not reused as a prefix for a 2000-individual run.
+This script is intended for the stage after the two-round hyperparameter search.
+It runs one manually specified configuration, with optional checkpoint resume.
 
-For the paper:
-The hyperparameter search was conducted using a budget-constrained beam-guided grid search over a predefined discrete configuration space. The grid included population size, tournament size, crossover probability, mutation probability, constant range, and elitism size, while keeping the maximum tree size and maximum tree height fixed. Each candidate configuration was evaluated using a screening budget of 100 GP generations. Since an exhaustive traversal of the full grid would be computationally expensive, the search was limited to 300 evaluated configurations. This value was chosen to provide broad coverage of the prioritized regions of the grid while keeping the screening phase tractable. After each completed evaluation, the configuration was summarized using the best safe Hall-of-Fame individual, selected according to the lowest training Huber loss. The beam was then updated by ranking completed configurations primarily by training Huber loss and secondarily by test \(R^2\), and neighboring grid points of the top-ranked configurations were prioritized for subsequent evaluation. This strategy restricts the search to predefined grid values while adaptively focusing the evaluation order on regions that show promising early convergence.
-
-After the initial screening stage, a second refinement stage was conducted using the top 10 configurations identified by the beam-guided grid search. This value was selected to preserve diversity among promising hyperparameter regions while keeping the additional computational cost manageable. Selecting only a very small number of configurations could prematurely discard candidates whose convergence improves after the short screening budget, whereas retaining too many configurations would dilute the computational budget across weak candidates. Each selected configuration was then re-evaluated using a larger budget of 500 GP generations. This intermediate budget provides a more reliable estimate of convergence behavior than the initial 100-generation screening stage, while remaining substantially cheaper than the final long run. Based on the results of this refinement stage, the most promising configuration was selected for the final training run with 5000 generations.
+Key properties:
+    * The configuration is specified in one CONFIG dictionary.
+    * It can start from iteration 0 when RESUME_FROM_CHECKPOINT=False.
+    * It can continue from its own independent checkpoint when RESUME_FROM_CHECKPOINT=True.
+    * Checkpoints, logs, Hall-of-Fame CSVs, and final-population CSVs are stored
+      under independent folders, so they do not overwrite or reuse the artifacts
+      created by the first- or second-round scripts.
+    * The checkpoint hash intentionally excludes max_iterations, config_id, and
+      LOG_METRICS_EVERY, so increasing CONFIG["max_iterations"] can continue from
+      the previous independent checkpoint.
 """
 
 import hashlib
-import itertools
 import json
 import logging
 import math
@@ -35,7 +27,6 @@ import random
 import time
 import warnings
 from collections import Counter
-from copy import deepcopy
 from pathlib import Path
 
 import multiprocessing
@@ -44,6 +35,7 @@ import pandas as pd
 from deap import base, creator, gp, tools
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import MinMaxScaler
 from tqdm import tqdm
 
 from src.utils.gp_limited import cxOnePoint_limited
@@ -51,124 +43,61 @@ from src.utils.gp_limited import genHalfAndHalf_limited
 
 
 # ============================================================
-# SEARCH CONTROLLER CONFIGURATION
+# INDEPENDENT SINGLE-CONFIGURATION RUN
 # ============================================================
 
+# Set to False to start this independent test from iteration 0.
+# Set to True to continue from the independent checkpoint for this same CONFIG.
 RESUME_FROM_CHECKPOINT = False
 SAVE_CHECKPOINT_EVERY = 500
 
-# Number of GP generations per hyperparameter configuration.
-SEARCH_MAX_ITERATIONS = 100
+# Optional but useful: saving the full final population can take several minutes
+# because each individual is reevaluated on train/test and written to CSV.
+SAVE_HOF_CSV = True
+SAVE_FINAL_POPULATION_CSV = False
 
-# Maximum number of hyperparameter configurations to evaluate.
-# Set to None to evaluate all grid configurations if no early-stop target is reached.
-# If an integer is used, the search stops after that many configurations or
-# when no more grid candidates are available.
-MAX_CONFIGS_TO_EVALUATE = 300
+# Manual configuration for this independent run
 
-# Initial number of candidate configurations loaded into the search queue.
-INITIAL_TRIALS = 15
+CONFIG = {'MAX_NODES': 400, 'MAX_HEIGHT': 30, 'init_pop_method': 'oblesa', 'max_iterations': 5000, 'LOG_METRICS_EVERY': 100, 'hof_size': 50, 'pop_size': 2000, 'tourn_size': 80, 'cxpb': 0.55, 'mutpb': 0.8, 'constants_range': (-50.0, 50.0), 'ELITE_SIZE': 5, 'random_seed': 42}
 
-# Number of globally best configurations used to expand neighbors.
-BEAM_WIDTH = 5
-
-# Number of nearest grid-neighbors added per beam configuration.
-NEIGHBORS_PER_CONFIG = 6
-
-# Stop the whole hyperparameter search if a configuration reaches this test R^2.
-EARLY_STOP_ON_TEST_R2 = True
-EARLY_STOP_TEST_R2_TARGET = 0.70
-
-# If True, a configuration can stop before SEARCH_MAX_ITERATIONS when the
-# target test R^2 is observed at a logging point.
-STOP_CURRENT_CONFIG_ON_TARGET = True
-
-# If True, previously completed configurations in the summary file are skipped.
-# This is useful when restarting the search.
-SKIP_ALREADY_EVALUATED = True
+best_config_no = "2"
 
 # Reproducibility controls.
-BASE_RANDOM_SEED = 42
-
-# If False, all configurations use BASE_RANDOM_SEED. This is the closest to
-# your previous setup, where all configurations used random_seed=42.
-# If True, each configuration gets a deterministic seed derived from its
-# hyperparameter signature.
+BASE_RANDOM_SEED = CONFIG["random_seed"]
 USE_CONFIG_SPECIFIC_SEED = False
 
-# Initial-population caching.
-CACHE_INITIAL_POPULATIONS = True
-INITIAL_POP_CACHE_DIR = Path("cache/initial_populations_exp2")
+# Independent artifact folders. These keep this test separated from the
+# first-round and second-round hyperparameter-search outputs.
+INDEPENDENT_RUN_NAME = "single_config_" + best_config_no
+INDEPENDENT_RESULTS_DIR = Path("results") / INDEPENDENT_RUN_NAME
+INDEPENDENT_CHECKPOINT_DIR = Path("checkpoints") / INDEPENDENT_RUN_NAME
+INDEPENDENT_LOG_DIR = Path("logs") / INDEPENDENT_RUN_NAME
 
-# "per_pop_size": cache one OBLESA pool per unique (constants_range, pop_size).
-#                 Recommended for strict comparability: a config with pop_size=2000
-#                 only reuses a cache generated for pop_size=2000.
-# "max_prefix": generate one max-size OBLESA pool per constants_range and use
-#               the first pop_size individuals for smaller configurations.
-#               Faster, but not used by default.
+# Initial-population caching. This is also separated from the previous phases.
+CACHE_INITIAL_POPULATIONS = True
+INITIAL_POP_CACHE_DIR = Path("cache/initial_populations")
 INITIAL_POP_CACHE_MODE = "per_pop_size"
 
-# Output files.
-SEARCH_SUMMARY_PATH = Path("results/beam_grid_hyperparameter_search_summary_exp2.csv")
-SEARCH_STATE_PATH = Path("results/beam_grid_hyperparameter_search_state_exp2.pkl")
+# Output summary for this independent run.
+SEARCH_SUMMARY_PATH = INDEPENDENT_RESULTS_DIR / "single_config_summary.csv"
 
+# Early stopping disabled by default for the independent test/final run.
+EARLY_STOP_ON_TEST_R2 = False
+EARLY_STOP_TEST_R2_TARGET = 0.70
+STOP_CURRENT_CONFIG_ON_TARGET = False
 
 # ============================================================
-# HYPERPARAMETER GRID
+# FIXED GP CONFIGURATION
 # ============================================================
 
-# Keep MAX_NODES and MAX_HEIGHT fixed as requested.
 FIXED_BASE_CONFIG = {
-    "MAX_NODES": 400,
-    "MAX_HEIGHT": 30,
-    "init_pop_method": "oblesa",
-    "max_iterations": SEARCH_MAX_ITERATIONS,
-    "LOG_METRICS_EVERY": 100,
-    "hof_size": 50,
+    "MAX_NODES": CONFIG["MAX_NODES"],
+    "MAX_HEIGHT": CONFIG["MAX_HEIGHT"],
+    "init_pop_method": CONFIG["init_pop_method"],
+    "max_iterations": CONFIG["max_iterations"],
+    "LOG_METRICS_EVERY": CONFIG["LOG_METRICS_EVERY"],
+    "hof_size": CONFIG["hof_size"],
 }
-
-# Discrete grid. All evaluated configurations are drawn from this grid.
-SEARCH_SPACE = {
-    "pop_size": [2000, 2500, 3000],
-    "tourn_size": [60, 80, 100, 120, 150],
-    "cxpb": [0.55, 0.60, 0.65, 0.70],
-    "mutpb": [0.45, 0.55, 0.65, 0.70, 0.80],
-    "constants_range": [(-50.0, 50.0), (-100.0, 100.0)],
-    "ELITE_SIZE": [5, 10],
-}
-
-# Seeds used to prioritize the first part of the grid.
-# They must contain values present in SEARCH_SPACE.
-PRIORITY_SEEDS = [
-    # Strong promising family from previous runs.
-    {
-        "pop_size": 2000,
-        "tourn_size": 120,
-        "cxpb": 0.65,
-        "mutpb": 0.45,
-        "constants_range": (-100.0, 100.0),
-        "ELITE_SIZE": 5,
-    },
-    # Previous baseline / Xbox-like configuration.
-    {
-        "pop_size": 2000,
-        "tourn_size": 100,
-        "cxpb": 0.55,
-        "mutpb": 0.70,
-        "constants_range": (-50.0, 50.0),
-        "ELITE_SIZE": 5,
-    },
-    # Early-diversity candidate.
-    {
-        "pop_size": 2500,
-        "tourn_size": 60,
-        "cxpb": 0.50,
-        "mutpb": 0.80,
-        "constants_range": (-50.0, 50.0),
-        "ELITE_SIZE": 5,
-    },
-]
-
 
 # ============================================================
 # ACTIVE CONFIGURATION GLOBALS
@@ -186,15 +115,15 @@ init_pop_method = FIXED_BASE_CONFIG["init_pop_method"]
 max_depth = MAX_HEIGHT
 max_tokens = MAX_NODES
 
-max_iterations = SEARCH_MAX_ITERATIONS
-pop_size = 2000
-tourn_size = 100
-cxpb = 0.55
-mutpb = 0.70
-constants_range = (-50.0, 50.0)
-ELITE_SIZE = 5
-LOG_METRICS_EVERY = 100
-hof_size = 50
+max_iterations = CONFIG["max_iterations"]
+pop_size = CONFIG["pop_size"]
+tourn_size = CONFIG["tourn_size"]
+cxpb = CONFIG["cxpb"]
+mutpb = CONFIG["mutpb"]
+constants_range = CONFIG["constants_range"]
+ELITE_SIZE = CONFIG["ELITE_SIZE"]
+LOG_METRICS_EVERY = CONFIG["LOG_METRICS_EVERY"]
+hof_size = CONFIG["hof_size"]
 
 checkpoint_path = None
 
@@ -231,8 +160,8 @@ def console_filter(record):
 def configure_logging(config_id, config_hash, append=False):
     LOGGER.handlers.clear()
 
-    os.makedirs("logs", exist_ok=True)
-    log_path = f"logs/exp2_stage_perf_fixing_limited_{config_id}_{config_hash}.txt"
+    INDEPENDENT_LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = INDEPENDENT_LOG_DIR / f"exp_stage_beam_grid_search_{config_id}_{config_hash}.txt"
 
     file_handler = logging.FileHandler(log_path, mode="a" if append else "w")
     console_handler = GreenStreamHandler()
@@ -275,7 +204,6 @@ def config_signature_dict(config):
         "mutpb",
         "constants_range",
         "ELITE_SIZE",
-        "LOG_METRICS_EVERY",
         "hof_size",
     ]
     return {k: normalize_value_for_json(config[k]) for k in keys}
@@ -290,9 +218,10 @@ def checkpoint_signature_dict(config):
     """
     Stable signature for checkpoint reuse.
 
-    This intentionally excludes max_iterations and config_id. Therefore, the
-    same hyperparameter configuration can be resumed when SEARCH_MAX_ITERATIONS
-    is increased from, for example, 100 to 500 or 5000 generations.
+    This intentionally excludes max_iterations, config_id, and LOG_METRICS_EVERY.
+    Therefore, the same hyperparameter configuration can be resumed when
+    SEARCH_MAX_ITERATIONS is increased from, for example, 100 to 500 or 5000
+    generations, or when only the logging frequency changes.
     """
     keys = [
         "random_seed",
@@ -321,21 +250,14 @@ def stable_int_hash(obj, modulo=10**9):
     return int(hashlib.md5(payload.encode("utf-8")).hexdigest(), 16) % modulo
 
 
-def make_full_config(partial_cfg, max_iterations_override=None):
-    full = dict(FIXED_BASE_CONFIG)
-    full.update(partial_cfg)
-    full["max_iterations"] = (
-        SEARCH_MAX_ITERATIONS if max_iterations_override is None
-        else max_iterations_override
-    )
-
-    if USE_CONFIG_SPECIFIC_SEED:
-        full["random_seed"] = BASE_RANDOM_SEED + stable_int_hash(partial_cfg, 10**6)
-    else:
-        full["random_seed"] = BASE_RANDOM_SEED
-
+def make_full_config(partial_cfg=None, max_iterations_override=None):
+    """Return the full manual CONFIG, optionally overriding max_iterations."""
+    full = dict(CONFIG)
+    if partial_cfg:
+        full.update(partial_cfg)
+    if max_iterations_override is not None:
+        full["max_iterations"] = max_iterations_override
     return full
-
 
 def set_active_config(config, config_id):
     global ACTIVE_CONFIG_ID, ACTIVE_CONFIG_HASH, ACTIVE_CHECKPOINT_HASH, cfg
@@ -368,24 +290,61 @@ def set_active_config(config, config_id):
     LOG_METRICS_EVERY = int(config["LOG_METRICS_EVERY"])
     hof_size = int(config["hof_size"])
 
-    os.makedirs("checkpoints", exist_ok=True)
-    # Stable checkpoint path: independent of config_id and max_iterations.
-    checkpoint_path = (
-        f"checkpoints/exp2_stage_perf_fixing_limited_ckpt_"
-        f"{ACTIVE_CHECKPOINT_HASH}.pkl"
+    INDEPENDENT_CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    # Stable independent checkpoint path: independent of config_id and max_iterations.
+    checkpoint_path = str(
+        INDEPENDENT_CHECKPOINT_DIR / f"exp_stage_beam_grid_search_ckpt_{ACTIVE_CHECKPOINT_HASH}.pkl"
     )
 
 
-def train_test_split_regression(X, y, test_size=0.2, b="auto", random_state=42):
-    bins = np.histogram_bin_edges(y, bins=b)[:-1]
-    groups = np.digitize(y, bins)
+def train_test_split_regression(X, y, *extra_arrays, test_size=0.2, b="auto", random_state=42):
+    if b == "auto":
+        b = min(100, max(2, len(y) // 5))
+
+    while b >= 2:
+        bins = np.histogram_bin_edges(y, bins=b)[:-1]
+        groups = np.digitize(y, bins)
+
+        counts = np.bincount(groups)
+        non_empty_counts = counts[counts > 0]
+
+        if non_empty_counts.min() >= 2:
+            print(f"The number of bins used for stratification: {len(bins)}")
+            return train_test_split(
+                X,
+                y,
+                *extra_arrays,
+                test_size=test_size,
+                stratify=groups,
+                random_state=random_state,
+            )
+
+        b -= 1
+
+    print("Could not create valid stratification groups. Using random split.")
     return train_test_split(
-        X, y, test_size=test_size, stratify=groups, random_state=random_state
+        X,
+        y,
+        *extra_arrays,
+        test_size=test_size,
+        random_state=random_state,
     )
 
 
 def smape_score(true, pred):
     return np.mean(np.abs(pred - true) / ((np.abs(true) + np.abs(pred)) / 2))
+
+
+def inverse_target_transform(y_scaled_pred):
+    """
+    Convert GP predictions from normalized [0, 1] target space
+    back to original Training Time units.
+    """
+    y_scaled_pred = np.asarray(y_scaled_pred, dtype=float).reshape(-1, 1)
+    y_original_pred = TARGET_SCALER.inverse_transform(y_scaled_pred).ravel()
+
+    # Training Time cannot be negative.
+    return np.maximum(y_original_pred, 0.0)
 
 
 def is_feasible(ind):
@@ -482,29 +441,48 @@ np.random.seed(BASE_RANDOM_SEED)
 random.seed(BASE_RANDOM_SEED)
 warnings.filterwarnings("ignore")
 
-df = pd.read_csv("./results/meta_dataset.csv")
-df = df.drop(columns=["Seed", "Dataset", "Sample Size", "Model"])
+df = pd.read_csv("./results/meta_dataset_tt.csv")
+
 df = df[df["MCC"] > 0]
+df = df.drop(columns=["Seed", "Dataset", "Sample Size", "Model", "MCC"])
 
 X = df.iloc[:, :-1]
 y = df.iloc[:, -1]
 
-X_train, X_test, y_train, y_test = train_test_split_regression(
-    X.values, y.values, test_size=0.2, random_state=BASE_RANDOM_SEED
+# ============================================================
+# TARGET SCALING
+# ============================================================
+# GP is trained on Training Time normalized to [0, 1].
+# Final metrics are computed after converting predictions back to
+# the original Training Time scale.
+y_original = y.values.astype(float)
+
+TARGET_SCALER = MinMaxScaler(feature_range=(0, 1))
+y_scaled = TARGET_SCALER.fit_transform(y_original.reshape(-1, 1)).ravel()
+
+X_train, X_test, y_train, y_test, y_train_original, y_test_original = train_test_split_regression(
+    X.values,
+    y_scaled,
+    y_original,
+    test_size=0.2,
+    random_state=BASE_RANDOM_SEED,
 )
 
 df_train = pd.DataFrame(X_train, columns=X.columns)
-df_train["MCC"] = y_train
+df_train["Training Time"] = y_train
+df_train["Training Time Original"] = y_train_original
 
 df_test = pd.DataFrame(X_test, columns=X.columns)
-df_test["MCC"] = y_test
+df_test["Training Time"] = y_test
+df_test["Training Time Original"] = y_test_original
 
-X_TRAIN = df_train.iloc[:, :-1].values
-Y_TRAIN = df_train.iloc[:, -1].values
+X_TRAIN = df_train[X.columns].values
+Y_TRAIN = df_train["Training Time"].values
+Y_TRAIN_ORIGINAL = df_train["Training Time Original"].values
 
-X_TEST = df_test.iloc[:, :-1].values
-Y_TEST = df_test.iloc[:, -1].values
-
+X_TEST = df_test[X.columns].values
+Y_TEST = df_test["Training Time"].values
+Y_TEST_ORIGINAL = df_test["Training Time Original"].values
 
 # ============================================================
 # GP SETUP
@@ -663,153 +641,22 @@ def refresh_limited_operators():
 
 
 # ============================================================
-# GRID / BEAM SEARCH HELPERS
-# ============================================================
-
-def build_full_grid():
-    keys = list(SEARCH_SPACE.keys())
-    values = [SEARCH_SPACE[k] for k in keys]
-
-    grid = []
-    for combo in itertools.product(*values):
-        cfg_i = dict(zip(keys, combo))
-        grid.append(cfg_i)
-
-    return grid
-
-
-def grid_key(partial_cfg):
-    return tuple(normalize_value_for_json(partial_cfg[k]) if k == "constants_range" else partial_cfg[k]
-                 for k in SEARCH_SPACE.keys())
-
-
-def grid_key_hashable(partial_cfg):
-    key = []
-    for k in SEARCH_SPACE.keys():
-        v = partial_cfg[k]
-        if isinstance(v, list):
-            v = tuple(v)
-        key.append(v)
-    return tuple(key)
-
-
-def grid_distance(a, b):
-    dist = 0
-    for key, values in SEARCH_SPACE.items():
-        av = tuple(a[key]) if isinstance(a[key], list) else a[key]
-        bv = tuple(b[key]) if isinstance(b[key], list) else b[key]
-        dist += abs(values.index(av) - values.index(bv))
-    return dist
-
-
-def priority_score(partial_cfg):
-    valid_seeds = []
-    for seed in PRIORITY_SEEDS:
-        is_valid = True
-        for key, values in SEARCH_SPACE.items():
-            if seed[key] not in values:
-                is_valid = False
-                break
-        if is_valid:
-            valid_seeds.append(seed)
-
-    if not valid_seeds:
-        return 0
-
-    return min(grid_distance(partial_cfg, seed) for seed in valid_seeds)
-
-
-def ordered_initial_grid(full_grid):
-    return sorted(
-        full_grid,
-        key=lambda c: (
-            priority_score(c),
-            c["pop_size"],
-            c["tourn_size"],
-            c["cxpb"],
-            c["mutpb"],
-            str(c["constants_range"]),
-            c["ELITE_SIZE"],
-        ),
-    )
-
-
-def get_grid_neighbors(partial_cfg):
-    neighbors = []
-
-    for key, values in SEARCH_SPACE.items():
-        current_value = partial_cfg[key]
-        idx = values.index(current_value)
-
-        for neighbor_idx in [idx - 1, idx + 1]:
-            if 0 <= neighbor_idx < len(values):
-                new_cfg = dict(partial_cfg)
-                new_cfg[key] = values[neighbor_idx]
-                neighbors.append(new_cfg)
-
-    neighbors = sorted(
-        neighbors,
-        key=lambda c: (
-            priority_score(c),
-            grid_distance(c, partial_cfg),
-            c["pop_size"],
-            c["tourn_size"],
-            c["cxpb"],
-            c["mutpb"],
-            str(c["constants_range"]),
-            c["ELITE_SIZE"],
-        ),
-    )
-
-    return neighbors
-
-
-def select_top_beam(results_df):
-    if results_df.empty:
-        return []
-
-    valid = results_df.dropna(subset=["best_train_huber_loss"]).copy()
-    if valid.empty:
-        return []
-
-    valid = valid.sort_values(
-        by=["best_train_huber_loss", "best_test_r2"],
-        ascending=[True, False],
-    )
-
-    beam = []
-    for _, row in valid.head(BEAM_WIDTH).iterrows():
-        partial = {
-            "pop_size": int(row["pop_size"]),
-            "tourn_size": int(row["tourn_size"]),
-            "cxpb": float(row["cxpb"]),
-            "mutpb": float(row["mutpb"]),
-            "constants_range": tuple(json.loads(row["constants_range_json"])),
-            "ELITE_SIZE": int(row["ELITE_SIZE"]),
-        }
-        beam.append(partial)
-
-    return beam
-
-
-# ============================================================
 # INITIAL POPULATION CACHE
 # ============================================================
 
 def cache_key_for_initial_population(config, requested_pop_size):
-    if INITIAL_POP_CACHE_MODE == "max_prefix":
-        pop_for_cache = max(SEARCH_SPACE["pop_size"])
-    elif INITIAL_POP_CACHE_MODE == "per_pop_size":
-        pop_for_cache = requested_pop_size
-    else:
+    if INITIAL_POP_CACHE_MODE != "per_pop_size":
         raise ValueError(
-            "INITIAL_POP_CACHE_MODE must be 'max_prefix' or 'per_pop_size'."
+            "The second-round refinement script supports only "
+            "INITIAL_POP_CACHE_MODE='per_pop_size'."
         )
+
+    pop_for_cache = requested_pop_size
 
     payload = {
         "mode": INITIAL_POP_CACHE_MODE,
         "pop_for_cache": pop_for_cache,
-        "n_vars": df_train.shape[1] - 1,
+        "n_vars": X.shape[1],
         "const_min": config["constants_range"][0],
         "const_max": config["constants_range"][1],
         "method": config["init_pop_method"],
@@ -893,7 +740,7 @@ def get_cached_seed_expr_strings(config, requested_pop_size):
 
     _, seed_expr_strings = create_pop_for_deap(
         pop_size=pop_for_cache,
-        n_vars=df_train.shape[1] - 1,
+        n_vars=X.shape[1],
         const_min=config["constants_range"][0],
         const_max=config["constants_range"][1],
         method=config["init_pop_method"],
@@ -1117,7 +964,7 @@ def assess_individual(ind):
 
 
 def save_hof_and_population_csvs(hof, population):
-    os.makedirs("results", exist_ok=True)
+    INDEPENDENT_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
     columns = [
         "train_r2",
@@ -1134,33 +981,40 @@ def save_hof_and_population_csvs(hof, population):
         "expression",
     ]
 
-    hof_data = []
-    for ind in hof:
-        ind_metrics = assess_individual(ind)
-        hof_data.append(ind_metrics + [str(ind)])
+    hof_path = ""
+    pop_path = ""
+    hof_df = pd.DataFrame(columns=columns)
+    pop_df = pd.DataFrame(columns=columns)
 
-    hof_df = pd.DataFrame(hof_data, columns=columns)
-    hof_df = hof_df.sort_values(by="test_r2", ascending=False, na_position="last")
+    if SAVE_HOF_CSV:
+        hof_data = []
+        for ind in hof:
+            ind_metrics = assess_individual(ind)
+            hof_data.append(ind_metrics + [str(ind)])
 
-    hof_path = (
-        f"results/exp2_stage_pref_fixing_limited_{ACTIVE_CONFIG_ID}_"
-        f"{ACTIVE_CONFIG_HASH}_hall_of_fame.csv"
-    )
-    hof_df.to_csv(hof_path, index=False)
+        hof_df = pd.DataFrame(hof_data, columns=columns)
+        hof_df = hof_df.sort_values(by="test_r2", ascending=False, na_position="last")
 
-    pop_data = []
-    for ind in population:
-        ind_metrics = assess_individual(ind)
-        pop_data.append(ind_metrics + [str(ind)])
+        hof_path = str(
+            INDEPENDENT_RESULTS_DIR /
+            f"exp_stage_{ACTIVE_CONFIG_ID}_{ACTIVE_CONFIG_HASH}_hall_of_fame.csv"
+        )
+        hof_df.to_csv(hof_path, index=False)
 
-    pop_df = pd.DataFrame(pop_data, columns=columns)
-    pop_df = pop_df.sort_values(by="test_r2", ascending=False, na_position="last")
+    if SAVE_FINAL_POPULATION_CSV:
+        pop_data = []
+        for ind in population:
+            ind_metrics = assess_individual(ind)
+            pop_data.append(ind_metrics + [str(ind)])
 
-    pop_path = (
-        f"results/exp2_stage_pref_fixing_limited_{ACTIVE_CONFIG_ID}_"
-        f"{ACTIVE_CONFIG_HASH}_final_population.csv"
-    )
-    pop_df.to_csv(pop_path, index=False)
+        pop_df = pd.DataFrame(pop_data, columns=columns)
+        pop_df = pop_df.sort_values(by="test_r2", ascending=False, na_position="last")
+
+        pop_path = str(
+            INDEPENDENT_RESULTS_DIR /
+            f"exp_stage_{ACTIVE_CONFIG_ID}_{ACTIVE_CONFIG_HASH}_final_population.csv"
+        )
+        pop_df.to_csv(pop_path, index=False)
 
     return hof_path, pop_path, hof_df, pop_df
 
@@ -1517,11 +1371,14 @@ def run_single_gp_config(config, config_id):
         "with the lowest train Huber loss."
     )
 
-    train_r2 = r2_score(Y_TRAIN, ytr)
-    train_mape = smape_score(Y_TRAIN, ytr)
-    train_mae = mean_absolute_error(Y_TRAIN, ytr)
+    ytr_original = inverse_target_transform(ytr)
+    yte_original = inverse_target_transform(yte)
+
+    train_r2 = r2_score(Y_TRAIN_ORIGINAL, ytr_original)
+    train_mape = smape_score(Y_TRAIN_ORIGINAL, ytr_original)
+    train_mae = mean_absolute_error(Y_TRAIN_ORIGINAL, ytr_original)
     n_train = len(Y_TRAIN)
-    k = df_train.shape[1] - 1
+    k = X.shape[1]
     train_adj_r2 = 1 - (1 - train_r2) * ((n_train - 1) / (n_train - k - 1))
     train_huber_loss = float(np.mean(huber_np(1.0, ytr - Y_TRAIN)))
 
@@ -1534,9 +1391,9 @@ def run_single_gp_config(config, config_id):
         f"Huber: {train_huber_loss:.6f}"
     )
 
-    test_r2 = r2_score(Y_TEST, yte)
-    test_mape = smape_score(Y_TEST, yte)
-    test_mae = mean_absolute_error(Y_TEST, yte)
+    test_r2 = r2_score(Y_TEST_ORIGINAL, yte_original)
+    test_mape = smape_score(Y_TEST_ORIGINAL, yte_original)
+    test_mae = mean_absolute_error(Y_TEST_ORIGINAL, yte_original)
     n_test = len(Y_TEST)
     k = df_test.shape[1] - 1
     test_adj_r2 = 1 - (1 - test_r2) * ((n_test - 1) / (n_test - k - 1))
@@ -1599,7 +1456,7 @@ def run_single_gp_config(config, config_id):
 
 
 # ============================================================
-# SEARCH SUMMARY / STATE
+# INDEPENDENT RUN SUMMARY
 # ============================================================
 
 def load_existing_summary():
@@ -1609,7 +1466,7 @@ def load_existing_summary():
 
 
 def append_result_to_summary(result):
-    os.makedirs(SEARCH_SUMMARY_PATH.parent, exist_ok=True)
+    SEARCH_SUMMARY_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     existing = load_existing_summary()
     row_df = pd.DataFrame([result])
@@ -1628,377 +1485,45 @@ def append_result_to_summary(result):
     out.to_csv(SEARCH_SUMMARY_PATH, index=False)
 
 
-def load_completed_config_hashes():
-    summary = load_existing_summary()
-    if summary.empty or "config_hash" not in summary.columns:
-        return set()
-    return set(summary["config_hash"].astype(str).tolist())
+def run_single_config():
+    INDEPENDENT_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    INDEPENDENT_CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    INDEPENDENT_LOG_DIR.mkdir(parents=True, exist_ok=True)
 
+    full_cfg = make_full_config(CONFIG)
+    config_id = INDEPENDENT_RUN_NAME
+    h = config_hash(full_cfg)
+    ckpt_h = checkpoint_hash(full_cfg)
 
-def count_completed_current_grid_configs(ordered_grid, completed_hashes):
-    """Count grid configurations already completed for the current SEARCH_MAX_ITERATIONS."""
-    count = 0
-    for partial_cfg in ordered_grid:
-        full_cfg = make_full_config(partial_cfg)
-        if config_hash(full_cfg) in completed_hashes:
-            count += 1
-    return count
+    print("\nIndependent single-configuration GP run", flush=True)
+    print(f"CONFIG_HASH: {h}", flush=True)
+    print(f"CHECKPOINT_HASH: {ckpt_h}", flush=True)
+    print(f"RESUME_FROM_CHECKPOINT: {RESUME_FROM_CHECKPOINT}", flush=True)
+    print(f"max_iterations: {full_cfg['max_iterations']}", flush=True)
+    print(f"Independent checkpoint dir: {INDEPENDENT_CHECKPOINT_DIR}", flush=True)
+    print(f"Independent results dir: {INDEPENDENT_RESULTS_DIR}", flush=True)
+    print(f"CONFIG: {full_cfg}", flush=True)
 
+    start_time = time.perf_counter()
+    result = run_single_gp_config(full_cfg, config_id)
 
-def save_search_state(evaluated_keys, queue, results_df):
-    state = {
-        "evaluated_keys": list(evaluated_keys),
-        "queue": queue,
-        "results": results_df.to_dict(orient="records") if not results_df.empty else [],
-    }
-    os.makedirs(SEARCH_STATE_PATH.parent, exist_ok=True)
-    with open(SEARCH_STATE_PATH, "wb") as f:
-        pickle.dump(state, f)
-
-
-# ============================================================
-# CACHE PREWARMING
-# ============================================================
-
-def prewarm_initial_population_cache():
-    """
-    Pre-generates the disk-cached OBLESA pools required by the current grid.
-
-    With INITIAL_POP_CACHE_MODE='per_pop_size', this creates one exact pool
-    per (constants_range, pop_size). A 3000-individual pool is therefore not
-    reused for a 2000-individual configuration.
-    """
-    if not CACHE_INITIAL_POPULATIONS:
-        return
-
-    if INITIAL_POP_CACHE_MODE == "max_prefix":
-        representative_partials = []
-        max_pop = max(SEARCH_SPACE["pop_size"])
-        for cr in SEARCH_SPACE["constants_range"]:
-            representative_partials.append({
-                "pop_size": max_pop,
-                "tourn_size": SEARCH_SPACE["tourn_size"][0],
-                "cxpb": SEARCH_SPACE["cxpb"][0],
-                "mutpb": SEARCH_SPACE["mutpb"][0],
-                "constants_range": cr,
-                "ELITE_SIZE": SEARCH_SPACE["ELITE_SIZE"][0],
-            })
-    elif INITIAL_POP_CACHE_MODE == "per_pop_size":
-        representative_partials = []
-        for cr in SEARCH_SPACE["constants_range"]:
-            for ps in SEARCH_SPACE["pop_size"]:
-                representative_partials.append({
-                    "pop_size": ps,
-                    "tourn_size": SEARCH_SPACE["tourn_size"][0],
-                    "cxpb": SEARCH_SPACE["cxpb"][0],
-                    "mutpb": SEARCH_SPACE["mutpb"][0],
-                    "constants_range": cr,
-                    "ELITE_SIZE": SEARCH_SPACE["ELITE_SIZE"][0],
-                })
-    else:
-        raise ValueError(
-            "INITIAL_POP_CACHE_MODE must be 'max_prefix' or 'per_pop_size'."
-        )
+    elapsed = time.perf_counter() - start_time
+    append_result_to_summary(result)
 
     print(
-        f"\nPrewarming OBLESA disk cache: {len(representative_partials)} pool(s).",
+        f"\nFinished independent run: "
+        f"train_huber={result['best_train_huber_loss']:.6f}, "
+        f"test_r2={result['best_test_r2']:.4f}, "
+        f"elapsed={format_duration(elapsed)}",
         flush=True,
     )
+    print(f"Summary saved to: {SEARCH_SUMMARY_PATH}", flush=True)
+    print(f"Checkpoint path: {result['checkpoint_path']}", flush=True)
 
-    for i, partial_cfg in enumerate(representative_partials, start=1):
-        full_cfg = make_full_config(partial_cfg)
-        set_active_config(full_cfg, f"cache_prewarm_{i:03d}")
-        reset_rng_for_active_config()
-        get_cached_seed_expr_strings(full_cfg, full_cfg["pop_size"])
-
-
-# ============================================================
-# BEAM-GUIDED GRID SEARCH
-# ============================================================
-
-def run_beam_grid_search():
-    os.makedirs("results", exist_ok=True)
-
-    full_grid = build_full_grid()
-    ordered_grid = ordered_initial_grid(full_grid)
-
-    completed_hashes = load_completed_config_hashes() if SKIP_ALREADY_EVALUATED else set()
-    evaluated_keys = set()
-
-    results_df = load_existing_summary() if SKIP_ALREADY_EVALUATED else pd.DataFrame()
-
-    queue = []
-
-    for partial_cfg in ordered_grid:
-        full_cfg = make_full_config(partial_cfg)
-        h = config_hash(full_cfg)
-        k = grid_key_hashable(partial_cfg)
-
-        if h in completed_hashes:
-            evaluated_keys.add(k)
-            continue
-
-        queue.append(partial_cfg)
-        if len(queue) >= INITIAL_TRIALS:
-            break
-
-    completed_count_before_run = count_completed_current_grid_configs(ordered_grid, completed_hashes)
-    evaluated_count_this_run = 0
-
-    print(
-        f"\nBeam-guided grid search started with {len(full_grid)} total grid points.",
-        flush=True,
-    )
-    if MAX_CONFIGS_TO_EVALUATE is None:
-        budget_msg = "all available grid configurations"
-    else:
-        budget_msg = f"max {MAX_CONFIGS_TO_EVALUATE} configurations total"
-
-    print(
-        f"Budget: {budget_msg}, "
-        f"{SEARCH_MAX_ITERATIONS} generations each.",
-        flush=True,
-    )
-    print(
-        f"Already completed for this generation budget: {completed_count_before_run} configs.",
-        flush=True,
-    )
-    print(
-        f"Early stop: {EARLY_STOP_ON_TEST_R2}, "
-        f"target test R^2: {EARLY_STOP_TEST_R2_TARGET}.",
-        flush=True,
-    )
-    print(
-        f"Initial population cache mode: {INITIAL_POP_CACHE_MODE}.",
-        flush=True,
-    )
-
-    prewarm_initial_population_cache()
-
-    search_start_time = time.perf_counter()
-    config_durations = []
-
-    while (
-        MAX_CONFIGS_TO_EVALUATE is None
-        or completed_count_before_run + evaluated_count_this_run < MAX_CONFIGS_TO_EVALUATE
-    ):
-        # If the queue is empty, add the next non-evaluated grid point by
-        # static priority so the method can still eventually cover the grid.
-        if not queue:
-            for partial_cfg in ordered_grid:
-                k = grid_key_hashable(partial_cfg)
-                full_cfg = make_full_config(partial_cfg)
-                h = config_hash(full_cfg)
-
-                if k not in evaluated_keys and h not in completed_hashes:
-                    queue.append(partial_cfg)
-                    break
-
-        if not queue:
-            print("\nNo more grid candidates to evaluate.", flush=True)
-            break
-
-        partial_cfg = queue.pop(0)
-        partial_key = grid_key_hashable(partial_cfg)
-        full_cfg = make_full_config(partial_cfg)
-        h = config_hash(full_cfg)
-
-        if partial_key in evaluated_keys or h in completed_hashes:
-            continue
-
-        config_id = f"beam_grid_{evaluated_count_this_run:04d}"
-
-        print(
-            f"\nEvaluating {config_id} | hash={h} | {partial_cfg}",
-            flush=True,
-        )
-
-        config_start_time = time.perf_counter()
-        try:
-            result = run_single_gp_config(full_cfg, config_id)
-        except Exception as e:
-            print(
-                f"Configuration {config_id} failed with error: {e}. "
-                f"The search will continue with the next configuration.",
-                flush=True,
-            )
-            result = {
-                "config_id": config_id,
-                "config_hash": h,
-                "checkpoint_hash": checkpoint_hash(full_cfg),
-                "random_seed": full_cfg["random_seed"],
-                "MAX_NODES": full_cfg["MAX_NODES"],
-                "MAX_HEIGHT": full_cfg["MAX_HEIGHT"],
-                "init_pop_method": full_cfg["init_pop_method"],
-                "max_iterations": full_cfg["max_iterations"],
-                "pop_size": full_cfg["pop_size"],
-                "tourn_size": full_cfg["tourn_size"],
-                "cxpb": full_cfg["cxpb"],
-                "mutpb": full_cfg["mutpb"],
-                "constants_range_json": json.dumps(list(full_cfg["constants_range"])),
-                "ELITE_SIZE": full_cfg["ELITE_SIZE"],
-                "LOG_METRICS_EVERY": full_cfg["LOG_METRICS_EVERY"],
-                "hof_size": full_cfg["hof_size"],
-                "best_train_r2": np.nan,
-                "best_test_r2": np.nan,
-                "best_train_huber_loss": BAD_FITNESS,
-                "best_train_adj_r2": np.nan,
-                "best_test_adj_r2": np.nan,
-                "best_train_smape": np.nan,
-                "best_test_smape": np.nan,
-                "best_train_mae": np.nan,
-                "best_test_mae": np.nan,
-                "best_num_nodes": np.nan,
-                "best_height": np.nan,
-                "best_expression": "",
-                "hof_csv": "",
-                "population_csv": "",
-                "checkpoint_path": "",
-                "reached_target": False,
-                "stop_reason": f"failed_exception: {type(e).__name__}",
-            }
-        config_elapsed = time.perf_counter() - config_start_time
-        config_durations.append(config_elapsed)
-
-        append_result_to_summary(result)
-
-        completed_hashes.add(h)
-        evaluated_keys.add(partial_key)
-        evaluated_count_this_run += 1
-
-        results_df = load_existing_summary()
-
-        avg_config_time = sum(config_durations) / len(config_durations)
-
-        remaining_grid_candidates = 0
-        for candidate_cfg in ordered_grid:
-            candidate_key = grid_key_hashable(candidate_cfg)
-            candidate_hash = config_hash(make_full_config(candidate_cfg))
-            if candidate_key not in evaluated_keys and candidate_hash not in completed_hashes:
-                remaining_grid_candidates += 1
-
-        if MAX_CONFIGS_TO_EVALUATE is None:
-            remaining_to_evaluate = remaining_grid_candidates
-            remaining_label = "grid"
-        else:
-            remaining_budget = max(
-                0,
-                MAX_CONFIGS_TO_EVALUATE - completed_count_before_run - evaluated_count_this_run,
-            )
-            remaining_to_evaluate = min(remaining_budget, remaining_grid_candidates)
-            remaining_label = "current total budget"
-
-        estimated_remaining_seconds = avg_config_time * remaining_to_evaluate
-        total_elapsed = time.perf_counter() - search_start_time
-
-        print(
-            f"Finished {config_id}: "
-            f"train_huber={result['best_train_huber_loss']:.6f}, "
-            f"test_r2={result['best_test_r2']:.4f}, "
-            f"reached_target={result['reached_target']}, "
-            f"elapsed={format_duration(config_elapsed)}",
-            flush=True,
-        )
-        print(
-            f"Estimated remaining search time: "
-            f"{format_duration(estimated_remaining_seconds)} "
-            f"({remaining_to_evaluate} configs remaining in {remaining_label}; "
-            f"avg/config={format_duration(avg_config_time)}; "
-            f"elapsed_total={format_duration(total_elapsed)}).",
-            flush=True,
-        )
-
-        if (
-            EARLY_STOP_ON_TEST_R2
-            and result["best_test_r2"] is not None
-            and not pd.isna(result["best_test_r2"])
-            and float(result["best_test_r2"]) >= EARLY_STOP_TEST_R2_TARGET
-        ):
-            print(
-                f"\nEarly stopping triggered: {config_id} reached "
-                f"best_test_r2={float(result['best_test_r2']):.4f} >= "
-                f"{EARLY_STOP_TEST_R2_TARGET:.4f}.",
-                flush=True,
-            )
-            print("No more hyperparameter configurations will be launched.", flush=True)
-            break
-
-        # Dynamic beam expansion.
-        beam = select_top_beam(results_df)
-
-        new_candidates = []
-        for beam_cfg in beam:
-            for neigh in get_grid_neighbors(beam_cfg):
-                neigh_key = grid_key_hashable(neigh)
-                neigh_full = make_full_config(neigh)
-                neigh_hash = config_hash(neigh_full)
-
-                if neigh_key in evaluated_keys:
-                    continue
-                if neigh_hash in completed_hashes:
-                    continue
-                if any(grid_key_hashable(q) == neigh_key for q in queue):
-                    continue
-                if any(grid_key_hashable(q) == neigh_key for q in new_candidates):
-                    continue
-
-                new_candidates.append(neigh)
-
-                if len(new_candidates) >= NEIGHBORS_PER_CONFIG * max(1, len(beam)):
-                    break
-
-        new_candidates = sorted(
-            new_candidates,
-            key=lambda c: (
-                priority_score(c),
-                min(grid_distance(c, b) for b in beam) if beam else 0,
-                c["pop_size"],
-                c["tourn_size"],
-                c["cxpb"],
-                c["mutpb"],
-                str(c["constants_range"]),
-                c["ELITE_SIZE"],
-            ),
-        )
-
-        # Add only a bounded number of candidates per iteration to keep the
-        # queue focused.
-        max_to_add = NEIGHBORS_PER_CONFIG * max(1, min(len(beam), BEAM_WIDTH))
-        queue.extend(new_candidates[:max_to_add])
-
-        # Deduplicate queue while preserving order.
-        seen = set()
-        deduped_queue = []
-        for item in queue:
-            item_key = grid_key_hashable(item)
-            if item_key not in seen and item_key not in evaluated_keys:
-                seen.add(item_key)
-                deduped_queue.append(item)
-
-        queue = deduped_queue
-
-        save_search_state(evaluated_keys, queue, results_df)
-
-    final_summary = load_existing_summary()
-    if not final_summary.empty:
-        best_row = final_summary.sort_values(
-            by=["best_train_huber_loss", "best_test_r2"],
-            ascending=[True, False],
-            na_position="last",
-        ).iloc[0]
-
-        print("\nBest configuration by train Huber loss:", flush=True)
-        print(best_row.to_string(), flush=True)
-        print(f"\nSummary saved to: {SEARCH_SUMMARY_PATH}", flush=True)
-
-
-# ============================================================
-# MAIN
-# ============================================================
 
 def main():
     multiprocessing.freeze_support()
-    run_beam_grid_search()
+    run_single_config()
 
 
 if __name__ == "__main__":

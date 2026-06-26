@@ -1,0 +1,6 @@
+{
+  "model": "LinearRegression",
+  "best_params": {},
+  "selection_metric": "train_huber_loss_scaled",
+  "best_train_huber_loss_scaled": 0.0003495218485051504
+}

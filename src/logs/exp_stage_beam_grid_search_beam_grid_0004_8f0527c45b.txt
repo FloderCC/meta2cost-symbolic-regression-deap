@@ -1,0 +1,118 @@
+2026-06-08 18:11:16,513 MainProcess INFO: Running CONFIG_ID: beam_grid_0004
+2026-06-08 18:11:16,514 MainProcess INFO: CONFIG_HASH: 8f0527c45b
+2026-06-08 18:11:16,514 MainProcess INFO: CHECKPOINT_HASH: d5ebd302e3
+2026-06-08 18:11:16,514 MainProcess INFO: CONFIG: {'MAX_NODES': 400, 'MAX_HEIGHT': 30, 'init_pop_method': 'oblesa', 'max_iterations': 100, 'LOG_METRICS_EVERY': 100, 'hof_size': 50, 'pop_size': 2000, 'tourn_size': 100, 'cxpb': 0.55, 'mutpb': 0.7, 'constants_range': (-100.0, 100.0), 'ELITE_SIZE': 5, 'random_seed': 42}
+2026-06-08 18:11:16,514 MainProcess INFO: Target scaling: MinMaxScaler(feature_range=(0, 1)); final R^2/MAE/sMAPE are computed on original Training Time scale.
+2026-06-08 18:11:16,514 MainProcess INFO: RESUME_FROM_CHECKPOINT: False
+2026-06-08 18:11:16,558 MainProcess INFO: Reusing exact OBLESA initial population from disk: cache/initial_populations/oblesa_seed_exprs_07b62026e005.json (2000 cached expressions).
+2026-06-08 18:11:16,558 MainProcess INFO: Seeded initial population expressions ...
+2026-06-08 18:11:18,256 MainProcess INFO: Initial population: 2000 individuals (2000 unique, 0 duplicates)
+2026-06-08 18:11:18,256 MainProcess INFO: Size - min: 1, max: 400, avg: 234.29
+2026-06-08 18:11:18,257 MainProcess INFO: Height - min: 0, max: 29, avg: 13.86
+2026-06-08 18:11:21,935 MainProcess INFO: Generation 1/100 - Best Huber loss: 0.000460, Train R^2: -0.0000, Test R^2: -0.0002, Size: 2 nodes, Height: 1
+2026-06-08 18:11:24,156 MainProcess INFO: Generation 2/100 - Best Huber loss: 0.000460
+2026-06-08 18:11:26,446 MainProcess INFO: Generation 3/100 - Best Huber loss: 0.000460
+2026-06-08 18:11:28,722 MainProcess INFO: Generation 4/100 - Best Huber loss: 0.000457
+2026-06-08 18:11:31,119 MainProcess INFO: Generation 5/100 - Best Huber loss: 0.000437
+2026-06-08 18:11:33,633 MainProcess INFO: Generation 6/100 - Best Huber loss: 0.000437
+2026-06-08 18:11:35,859 MainProcess INFO: Generation 7/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:38,071 MainProcess INFO: Generation 8/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:40,323 MainProcess INFO: Generation 9/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:42,645 MainProcess INFO: Generation 10/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:44,861 MainProcess INFO: Generation 11/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:46,895 MainProcess INFO: Generation 12/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:48,917 MainProcess INFO: Generation 13/100 - Best Huber loss: 0.000436
+2026-06-08 18:11:50,943 MainProcess INFO: Generation 14/100 - Best Huber loss: 0.000432
+2026-06-08 18:11:52,875 MainProcess INFO: Generation 15/100 - Best Huber loss: 0.000432
+2026-06-08 18:11:54,840 MainProcess INFO: Generation 16/100 - Best Huber loss: 0.000432
+2026-06-08 18:11:56,946 MainProcess INFO: Generation 17/100 - Best Huber loss: 0.000432
+2026-06-08 18:11:59,107 MainProcess INFO: Generation 18/100 - Best Huber loss: 0.000432
+2026-06-08 18:12:01,345 MainProcess INFO: Generation 19/100 - Best Huber loss: 0.000432
+2026-06-08 18:12:03,486 MainProcess INFO: Generation 20/100 - Best Huber loss: 0.000432
+2026-06-08 18:12:05,819 MainProcess INFO: Generation 21/100 - Best Huber loss: 0.000432
+2026-06-08 18:12:08,205 MainProcess INFO: Generation 22/100 - Best Huber loss: 0.000428
+2026-06-08 18:12:10,598 MainProcess INFO: Generation 23/100 - Best Huber loss: 0.000423
+2026-06-08 18:12:13,012 MainProcess INFO: Generation 24/100 - Best Huber loss: 0.000422
+2026-06-08 18:12:15,302 MainProcess INFO: Generation 25/100 - Best Huber loss: 0.000419
+2026-06-08 18:12:17,479 MainProcess INFO: Generation 26/100 - Best Huber loss: 0.000418
+2026-06-08 18:12:20,302 MainProcess INFO: Generation 27/100 - Best Huber loss: 0.000413
+2026-06-08 18:12:23,509 MainProcess INFO: Generation 28/100 - Best Huber loss: 0.000413
+2026-06-08 18:12:26,842 MainProcess INFO: Generation 29/100 - Best Huber loss: 0.000404
+2026-06-08 18:12:30,132 MainProcess INFO: Generation 30/100 - Best Huber loss: 0.000402
+2026-06-08 18:12:33,614 MainProcess INFO: Generation 31/100 - Best Huber loss: 0.000398
+2026-06-08 18:12:36,835 MainProcess INFO: Generation 32/100 - Best Huber loss: 0.000398
+2026-06-08 18:12:40,478 MainProcess INFO: Generation 33/100 - Best Huber loss: 0.000395
+2026-06-08 18:12:44,877 MainProcess INFO: Generation 34/100 - Best Huber loss: 0.000395
+2026-06-08 18:12:49,352 MainProcess INFO: Generation 35/100 - Best Huber loss: 0.000394
+2026-06-08 18:12:53,775 MainProcess INFO: Generation 36/100 - Best Huber loss: 0.000391
+2026-06-08 18:12:58,471 MainProcess INFO: Generation 37/100 - Best Huber loss: 0.000382
+2026-06-08 18:13:02,994 MainProcess INFO: Generation 38/100 - Best Huber loss: 0.000364
+2026-06-08 18:13:08,130 MainProcess INFO: Generation 39/100 - Best Huber loss: 0.000363
+2026-06-08 18:13:13,877 MainProcess INFO: Generation 40/100 - Best Huber loss: 0.000357
+2026-06-08 18:13:20,107 MainProcess INFO: Generation 41/100 - Best Huber loss: 0.000336
+2026-06-08 18:13:26,373 MainProcess INFO: Generation 42/100 - Best Huber loss: 0.000335
+2026-06-08 18:13:32,819 MainProcess INFO: Generation 43/100 - Best Huber loss: 0.000325
+2026-06-08 18:13:39,500 MainProcess INFO: Generation 44/100 - Best Huber loss: 0.000321
+2026-06-08 18:13:46,973 MainProcess INFO: Generation 45/100 - Best Huber loss: 0.000319
+2026-06-08 18:13:54,631 MainProcess INFO: Generation 46/100 - Best Huber loss: 0.000318
+2026-06-08 18:14:02,459 MainProcess INFO: Generation 47/100 - Best Huber loss: 0.000316
+2026-06-08 18:14:10,566 MainProcess INFO: Generation 48/100 - Best Huber loss: 0.000312
+2026-06-08 18:14:18,900 MainProcess INFO: Generation 49/100 - Best Huber loss: 0.000312
+2026-06-08 18:14:27,945 MainProcess INFO: Generation 50/100 - Best Huber loss: 0.000311
+2026-06-08 18:14:37,868 MainProcess INFO: Generation 51/100 - Best Huber loss: 0.000301
+2026-06-08 18:14:48,777 MainProcess INFO: Generation 52/100 - Best Huber loss: 0.000298
+2026-06-08 18:14:58,517 MainProcess INFO: Generation 53/100 - Best Huber loss: 0.000295
+2026-06-08 18:15:08,105 MainProcess INFO: Generation 54/100 - Best Huber loss: 0.000290
+2026-06-08 18:15:17,528 MainProcess INFO: Generation 55/100 - Best Huber loss: 0.000290
+2026-06-08 18:15:27,314 MainProcess INFO: Generation 56/100 - Best Huber loss: 0.000286
+2026-06-08 18:15:36,783 MainProcess INFO: Generation 57/100 - Best Huber loss: 0.000285
+2026-06-08 18:15:47,035 MainProcess INFO: Generation 58/100 - Best Huber loss: 0.000277
+2026-06-08 18:15:56,431 MainProcess INFO: Generation 59/100 - Best Huber loss: 0.000274
+2026-06-08 18:16:07,069 MainProcess INFO: Generation 60/100 - Best Huber loss: 0.000270
+2026-06-08 18:16:18,922 MainProcess INFO: Generation 61/100 - Best Huber loss: 0.000270
+2026-06-08 18:16:30,128 MainProcess INFO: Generation 62/100 - Best Huber loss: 0.000265
+2026-06-08 18:16:40,630 MainProcess INFO: Generation 63/100 - Best Huber loss: 0.000265
+2026-06-08 18:16:51,578 MainProcess INFO: Generation 64/100 - Best Huber loss: 0.000263
+2026-06-08 18:17:02,971 MainProcess INFO: Generation 65/100 - Best Huber loss: 0.000263
+2026-06-08 18:17:13,797 MainProcess INFO: Generation 66/100 - Best Huber loss: 0.000262
+2026-06-08 18:17:24,245 MainProcess INFO: Generation 67/100 - Best Huber loss: 0.000261
+2026-06-08 18:17:34,905 MainProcess INFO: Generation 68/100 - Best Huber loss: 0.000261
+2026-06-08 18:17:45,859 MainProcess INFO: Generation 69/100 - Best Huber loss: 0.000259
+2026-06-08 18:17:56,452 MainProcess INFO: Generation 70/100 - Best Huber loss: 0.000259
+2026-06-08 18:18:07,114 MainProcess INFO: Generation 71/100 - Best Huber loss: 0.000259
+2026-06-08 18:18:17,697 MainProcess INFO: Generation 72/100 - Best Huber loss: 0.000259
+2026-06-08 18:18:27,671 MainProcess INFO: Generation 73/100 - Best Huber loss: 0.000257
+2026-06-08 18:18:38,318 MainProcess INFO: Generation 74/100 - Best Huber loss: 0.000257
+2026-06-08 18:18:49,063 MainProcess INFO: Generation 75/100 - Best Huber loss: 0.000257
+2026-06-08 18:18:59,775 MainProcess INFO: Generation 76/100 - Best Huber loss: 0.000257
+2026-06-08 18:19:11,003 MainProcess INFO: Generation 77/100 - Best Huber loss: 0.000257
+2026-06-08 18:19:21,844 MainProcess INFO: Generation 78/100 - Best Huber loss: 0.000257
+2026-06-08 18:19:33,216 MainProcess INFO: Generation 79/100 - Best Huber loss: 0.000257
+2026-06-08 18:19:44,891 MainProcess INFO: Generation 80/100 - Best Huber loss: 0.000257
+2026-06-08 18:19:56,790 MainProcess INFO: Generation 81/100 - Best Huber loss: 0.000257
+2026-06-08 18:20:08,520 MainProcess INFO: Generation 82/100 - Best Huber loss: 0.000256
+2026-06-08 18:20:20,351 MainProcess INFO: Generation 83/100 - Best Huber loss: 0.000256
+2026-06-08 18:20:32,453 MainProcess INFO: Generation 84/100 - Best Huber loss: 0.000256
+2026-06-08 18:20:44,541 MainProcess INFO: Generation 85/100 - Best Huber loss: 0.000256
+2026-06-08 18:20:57,151 MainProcess INFO: Generation 86/100 - Best Huber loss: 0.000255
+2026-06-08 18:21:09,516 MainProcess INFO: Generation 87/100 - Best Huber loss: 0.000254
+2026-06-08 18:21:21,938 MainProcess INFO: Generation 88/100 - Best Huber loss: 0.000254
+2026-06-08 18:21:34,892 MainProcess INFO: Generation 89/100 - Best Huber loss: 0.000254
+2026-06-08 18:21:48,007 MainProcess INFO: Generation 90/100 - Best Huber loss: 0.000254
+2026-06-08 18:22:00,825 MainProcess INFO: Generation 91/100 - Best Huber loss: 0.000254
+2026-06-08 18:22:13,917 MainProcess INFO: Generation 92/100 - Best Huber loss: 0.000254
+2026-06-08 18:22:26,725 MainProcess INFO: Generation 93/100 - Best Huber loss: 0.000253
+2026-06-08 18:22:40,658 MainProcess INFO: Generation 94/100 - Best Huber loss: 0.000253
+2026-06-08 18:22:54,206 MainProcess INFO: Generation 95/100 - Best Huber loss: 0.000253
+2026-06-08 18:23:08,256 MainProcess INFO: Generation 96/100 - Best Huber loss: 0.000253
+2026-06-08 18:23:22,017 MainProcess INFO: Generation 97/100 - Best Huber loss: 0.000253
+2026-06-08 18:23:36,217 MainProcess INFO: Generation 98/100 - Best Huber loss: 0.000253
+2026-06-08 18:23:50,194 MainProcess INFO: Generation 99/100 - Best Huber loss: 0.000252
+2026-06-08 18:24:03,803 MainProcess INFO: Generation 100/100 - Best Huber loss: 0.000252, Train R^2: 0.4507, Test R^2: 0.4354, Size: 238 nodes, Height: 30
+2026-06-08 18:24:03,864 MainProcess INFO: Checkpoint saved at generation 100: checkpoints/exp_stage_beam_grid_search_ckpt_d5ebd302e3.pkl
+2026-06-08 18:24:13,273 MainProcess INFO: Selected final best individual as the safest Hall-of-Fame candidate with the lowest train Huber loss.
+2026-06-08 18:24:13,274 MainProcess INFO: Train dataset (18658 rows): R^2: 0.451, Adjusted R^2: 0.45, sMAPE: 1.504, MAE: 10.991, Huber: 0.000252
+2026-06-08 18:24:13,275 MainProcess INFO: Test dataset (4665 rows): R^2: 0.435, Adjusted R^2: 0.433, sMAPE: 1.5, MAE: 10.741
+2026-06-08 18:24:13,275 MainProcess INFO: Best expression: sq2(div(log(identity(identity(sub(identity(identity(sub(sub(identity(div(identity(X8), sq2(identity(sqrt(sq3(sq3(add(sqrt(X5), log(X12))))))))), identity(div(X8, -61.425356524535445))), identity(log(div(sq2(identity(div(sq2(identity(div(identity(X8), -17.292634142236295))), -17.292634142236295))), identity(36.60222206559004))))))), identity(log(identity(sub(sub(X12, identity(div(X8, -55.89335776593969))), identity(X12))))))))), sq3(log(sub(identity(identity(identity(sub(sub(identity(sub(sub(sub(identity(36.60222206559004), identity(log(identity(identity(identity(identity(X0))))))), identity(log(identity(identity(identity(identity(div(identity(identity(identity(identity(div(sq2(identity(div(X8, -55.89335776593969))), identity(36.60222206559004)))))), identity(36.60222206559004))))))))), identity(log(identity(identity(identity(identity(div(sq2(identity(div(identity(div(div(sq2(identity(div(identity(X8), -17.292634142236295))), 36.60222206559004), identity(36.60222206559004))), sub(sub(identity(36.60222206559004), identity(log(div(log(X8), exp(X9))))), sq2(sq2(div(div(X8, exp(sq3(X18))), sq3(mul(sub(add(X7, X2), X17), sqrt(div(X6, X8))))))))))), identity(sq3(log(exp(X6))))))))))))), sq2(X13)), identity(log(identity(identity(identity(identity(div(identity(identity(div(sq2(identity(div(identity(identity(div(sq2(identity(div(identity(X8), -17.292634142236295))), identity(36.60222206559004)))), sub(sub(identity(36.60222206559004), identity(X11)), identity(log(identity(identity(div(X8, exp(sq3(X18))))))))))), sub(identity(sub(sub(identity(36.60222206559004), identity(log(identity(identity(identity(identity(X0))))))), identity(log(identity(identity(div(div(X2, log(X6)), exp(sq3(X16))))))))), identity(X7))))), sq2(identity(div(identity(X8), sq2(identity(sqrt(sq3(sq3(add(sqrt(X5), log(X12))))))))))))))))))))), -55.89335776593969)))))
+2026-06-08 18:24:13,275 MainProcess INFO: Best individual size: 238 nodes, height=30
+2026-06-08 18:24:13,276 MainProcess INFO: Best individual (train Huber loss): sq2(div(log(identity(identity(sub(identity(identity(sub(sub(identity(div(identity(X8), sq2(identity(sqrt(sq3(sq3(add(sqrt(X5), log(X12))))))))), identity(div(X8, -61.425356524535445))), identity(log(div(sq2(identity(div(sq2(identity(div(identity(X8), -17.292634142236295))), -17.292634142236295))), identity(36.60222206559004))))))), identity(log(identity(sub(sub(X12, identity(div(X8, -55.89335776593969))), identity(X12))))))))), sq3(log(sub(identity(identity(identity(sub(sub(identity(sub(sub(sub(identity(36.60222206559004), identity(log(identity(identity(identity(identity(X0))))))), identity(log(identity(identity(identity(identity(div(identity(identity(identity(identity(div(sq2(identity(div(X8, -55.89335776593969))), identity(36.60222206559004)))))), identity(36.60222206559004))))))))), identity(log(identity(identity(identity(identity(div(sq2(identity(div(identity(div(div(sq2(identity(div(identity(X8), -17.292634142236295))), 36.60222206559004), identity(36.60222206559004))), sub(sub(identity(36.60222206559004), identity(log(div(log(X8), exp(X9))))), sq2(sq2(div(div(X8, exp(sq3(X18))), sq3(mul(sub(add(X7, X2), X17), sqrt(div(X6, X8))))))))))), identity(sq3(log(exp(X6))))))))))))), sq2(X13)), identity(log(identity(identity(identity(identity(div(identity(identity(div(sq2(identity(div(identity(identity(div(sq2(identity(div(identity(X8), -17.292634142236295))), identity(36.60222206559004)))), sub(sub(identity(36.60222206559004), identity(X11)), identity(log(identity(identity(div(X8, exp(sq3(X18))))))))))), sub(identity(sub(sub(identity(36.60222206559004), identity(log(identity(identity(identity(identity(X0))))))), identity(log(identity(identity(div(div(X2, log(X6)), exp(sq3(X16))))))))), identity(X7))))), sq2(identity(div(identity(X8), sq2(identity(sqrt(sq3(sq3(add(sqrt(X5), log(X12))))))))))))))))))))), -55.89335776593969))))) -> 0.00025248993666494456

@@ -1,0 +1,20 @@
+{
+  "model": "MLPRegressor",
+  "best_params": {
+    "activation": "tanh",
+    "alpha": 1e-05,
+    "batch_size": 128,
+    "early_stopping": true,
+    "hidden_layer_sizes": [
+      200,
+      100,
+      50
+    ],
+    "learning_rate_init": 0.0001,
+    "n_iter_no_change": 20,
+    "solver": "adam",
+    "validation_fraction": 0.1
+  },
+  "selection_metric": "train_huber_loss_scaled",
+  "best_train_huber_loss_scaled": 0.0003663059702627482
+}

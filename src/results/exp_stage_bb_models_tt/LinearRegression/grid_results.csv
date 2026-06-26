@@ -1,0 +1,2 @@
+config_no,status,error_message,params_json,train_huber_loss_scaled,train_r2,elapsed_seconds,elapsed
+1,ok,,{},0.00037813069815289114,0.17738259156745628,0.03248456213623285,0s

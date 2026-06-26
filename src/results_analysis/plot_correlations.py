@@ -5,7 +5,7 @@ and plots bars with two flat colors (no gradients, no bar borders):
 - Model features    -> #377eb8
 Sign is the bar direction.
 """
-
+import os
 import random
 import warnings
 import numpy as np
@@ -18,9 +18,28 @@ np.random.seed(random_seed)
 random.seed(random_seed)
 warnings.filterwarnings("ignore")
 
+# target_var = "Training Time"
+target_var = "Training FLOPs"
+
+
+
+
 # --- Load & tidy ---
-df_meta = pd.read_csv('./results/meta_dataset.csv')
-df_meta = df_meta.drop(columns=['Seed','Dataset','Sample Size','Model'])
+df_meta = pd.read_csv('./results/meta_dataset_with_costs.csv')
+df_meta = df_meta[df_meta['MCC'] > 0]
+df_meta = df_meta.drop(columns=['Seed','Dataset','Sample Size','Model', 'MCC'])
+
+# getting the correlations between both target_var
+corr_pcc = df_meta['Training Time'].corr(df_meta['Training FLOPs'], method='pearson')
+corr_srcc = df_meta['Training Time'].corr(df_meta['Training FLOPs'], method='spearman')
+print(f"Pearson correlation between Training Time and Training FLOPs: {corr_pcc:.4f}")
+print(f"Spearman correlation between Training Time and Training FLOPs: {corr_srcc:.4f}")
+
+
+if target_var == "Training Time":
+    df_meta = df_meta.drop(columns=['Training FLOPs'])
+else:
+    df_meta = df_meta.drop(columns=['Training Time'])
 
 # Rename model-related columns
 model_related_columns_map = {
@@ -40,8 +59,8 @@ print(f"Columns with NaN values: {cols_with_nan}")
 df = df_meta.drop(columns=cols_with_nan)
 
 # --- Features & target ---
-meta_features = df.drop(columns=["MCC"])
-target = df["MCC"]
+meta_features = df.drop(columns=[target_var])
+target = df[target_var]
 
 # --- Correlations ---
 pcc = meta_features.corrwith(target, method="pearson")
@@ -60,8 +79,17 @@ def is_dataset(feat: str) -> bool:
     return feat in dataset_features
 
 # --- Colors: just two flat colors ---
-DATASET_COLOR = "#e64042"  # red
-MODEL_COLOR = "#377eb8"    # blue
+# DATASET_COLOR = "#e64042"  # red
+# MODEL_COLOR = "#377eb8"    # blue
+
+DATASET_COLOR = "#C44E52"
+MODEL_COLOR   = "#4C72B0"
+
+# DATASET_COLOR = "#D55E00"
+# MODEL_COLOR   = "#0072B2"
+
+# DATASET_COLOR = "#A66A4C"  # muted copper
+# MODEL_COLOR   = "#4A6F73"  # muted teal-blue
 
 def color_for(feat: str):
     return DATASET_COLOR if is_dataset(feat) else MODEL_COLOR
@@ -125,8 +153,13 @@ fig.legend(
 )
 
 # Save
-plt.savefig('plots/pdf/f_relevance.pdf', format='pdf', bbox_inches='tight')
-plt.savefig('plots/png/f_relevance.png', format='png', bbox_inches='tight')
+if not os.path.exists('plots/pdf'):
+    os.makedirs('plots/pdf')
+if not os.path.exists('plots/png'):
+    os.makedirs('plots/png')
+
+plt.savefig(f'plots/pdf/f_relevance_{'tt' if target_var == "Training Time" else 'tf'}.pdf', format='pdf', bbox_inches='tight')
+plt.savefig(f'plots/png/f_relevance_{'tt' if target_var == "Training Time" else 'tf'}.png', format='png', bbox_inches='tight')
 plt.show()
 
 # correlations.to_csv('plots/feature_relevance.csv', index=True)
